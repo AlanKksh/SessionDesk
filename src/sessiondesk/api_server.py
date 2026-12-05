@@ -387,6 +387,10 @@ class ChangePasswordBody(BaseModel):
     new: str
 
 
+class IdChangeBody(BaseModel):
+    password: str
+
+
 class AdminBody(BaseModel):
     action: str
     user: str = ""
@@ -577,7 +581,7 @@ def create_app() -> FastAPI:
         global _cfg
         old = _config_signature()
         if body.regenerateId:
-            _cfg.regenerate_identity()
+            raise HTTPException(403, "Para trocar o ID use 'Trocar ID' com a senha do administrador.")
         if body.displayName is not None:
             _cfg.display_name = body.displayName.strip() or _cfg.display_name
         if body.operatorName is not None:
@@ -657,6 +661,20 @@ def create_app() -> FastAPI:
         # The server itself checks that this account is an admin.
         fields = {k: v for k, v in body.model_dump().items() if k != "action"}
         return _server_call(relay_client.admin, _cfg.relay_server, _cfg.account_token, body.action, **fields)
+
+    # ---- the ID never changes by itself: only with the password the master chose ----
+    @app.post("/api/id/change")
+    def change_id(body: IdChangeBody) -> dict[str, Any]:
+        if not (_cfg.account_token and _cfg.relay_server):
+            raise HTTPException(400, "Entre na sua conta primeiro.")
+        old = _config_signature()
+        _server_call(relay_client.id_change, _cfg.relay_server, _cfg.account_token, body.password,
+                     _cfg.connection_id(), _cfg.relay_key)
+        with _cfg_lock:
+            _cfg.regenerate_identity()
+            save_config(_cfg)
+        _apply_config_change(old)
+        return _device_payload()
 
     # ---- profile of whoever installed SessionDesk in this Windows user ----
     @app.put("/api/profile")

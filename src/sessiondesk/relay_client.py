@@ -120,6 +120,8 @@ ERRORS = {
     "same": "A nova senha precisa ser diferente da atual.",
     "forbidden": "Somente a conta administradora pode fazer isso.",
     "must_change": "Crie sua senha nova antes de usar o SessionDesk.",
+    "id_pw_unset": "O administrador ainda não definiu a senha de troca de ID.",
+    "wrong_id_pw": "Senha de troca de ID incorreta.",
 }
 
 
@@ -154,6 +156,13 @@ def whoami(relay_address: str, token: str) -> dict:
 
 def admin(relay_address: str, token: str, action: str, **fields) -> dict:
     r = request(relay_address, {"role": "admin", "token": token, "action": action, **fields})
+    if not r.get("ok"):
+        raise _err(r)
+    return r
+
+
+def id_change(relay_address: str, token: str, password: str, old_id: str, old_key: str) -> dict:
+    r = request(relay_address, {"role": "id_change", "token": token, "password": password, "old_id": old_id, "old_key": old_key})
     if not r.get("ok"):
         raise _err(r)
     return r
@@ -249,7 +258,7 @@ class RelayAgent:
                             self._on_auth_lost()
                         return
                     self.status = (
-                        "ID já registrado por outro PC (gere um Novo ID)"
+                        "Este ID está registrado em outro PC. Fale com o administrador."
                         if err == "id_taken"
                         else ERRORS["must_change"]
                         if err == "must_change"

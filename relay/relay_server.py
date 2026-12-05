@@ -187,6 +187,8 @@ class Relay:
         self.acc = Accounts(folder)
         self.ids_file = os.path.join(folder, "ids.json")
         self.owners: dict = _load(self.ids_file)  # id -> {"key": sha, "user": username}
+        self.settings_file = os.path.join(folder, "settings.json")
+        self.settings: dict = _load(self.settings_file)  # id_change_pw: hash chosen by the master
         self.hosts: dict = {}  # id -> control writer
         self.host_user: dict = {}  # id -> username
         self.pending: dict = {}
@@ -239,7 +241,9 @@ class Relay:
                     # still on the default password the admin knows: no access until it is changed
                     await self.send_line(writer, {"ok": False, "error": "must_change"})
                     return
-                if role == "host":
+                if role == "id_change":
+                    await self.send_line(writer, self.id_change(hello, user, ip))
+                elif role == "host":
                     await self.handle_host(hello, user, reader, writer)
                 elif role == "view":
                     await self.handle_view(hello, user, reader, writer, ip)
@@ -302,6 +306,32 @@ class Relay:
         log.info("password changed %s", user)
         return {**self.user_info(user), "token": token}
 
+    def id_change(self, hello: dict, user: str, ip: str) -> dict:
+        """Changing a PC's ID needs the password only the master knows."""
+        stored = self.settings.get("id_change_pw")
+        if not stored:
+            return {"ok": False, "error": "id_pw_unset"}
+        retry = self.acc.locked(f"idpw:{user}", f"ip:{ip}")
+        if retry:
+            return {"ok": False, "error": "locked", "retry": retry}
+        if not check_password(str(hello.get("password", "")), stored):
+            self.acc.failed(f"idpw:{user}", f"ip:{ip}")
+            log.warning("wrong ID-change password from %s (%s)", user, ip)
+            return {"ok": False, "error": "wrong_id_pw"}
+        self.acc.succeeded(f"idpw:{user}", f"ip:{ip}")
+        # Free the old ID (only if it really belongs to the PC asking).
+        old_id, old_key = str(hello.get("old_id", "")), str(hello.get("old_key", ""))
+        owner = self.owners.get(old_id)
+        if owner and old_key and secrets.compare_digest(owner["key"], _sha(old_key)):
+            del self.owners[old_id]
+            _save(self.ids_file, self.owners)
+            w = self.hosts.pop(old_id, None)
+            self.host_user.pop(old_id, None)
+            if w:
+                w.close()
+        log.info("ID change authorized for %s: %s", user, old_id)
+        return {"ok": True}
+
     def admin(self, hello: dict) -> dict:
         user = self.acc.user_of(hello.get("token", ""))
         me = self.acc.users.get(user or "", {})
@@ -328,7 +358,15 @@ class Relay:
                             "onlineIds": online_by_user.get(k, []),
                         }
                     )
-                return {"ok": True, "users": users}
+                return {"ok": True, "users": users, "idPasswordSet": bool(self.settings.get("id_change_pw"))}
+            if action == "set_id_password":
+                pw = str(hello.get("password", ""))
+                if len(pw) < 6:
+                    return {"ok": False, "error": "A senha de troca de ID precisa ter pelo menos 6 caracteres."}
+                self.settings["id_change_pw"] = hash_password(pw)
+                _save(self.settings_file, self.settings)
+                log.info("admin %s set the ID-change password", user)
+                return {"ok": True}
             if action == "create":
                 u = self.acc.create(
                     target, str(hello.get("name", "")), str(hello.get("password", "")), bool(hello.get("admin"))

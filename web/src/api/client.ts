@@ -165,7 +165,9 @@ export const api = {
   changeAccountPassword: (old: string, next: string) =>
     request<AccountInfo>("/api/account/change-password", post({ old, new: next })),
   logout: () => request<AccountInfo>("/api/account/logout", post({})),
-  adminList: () => request<{ ok: boolean; users: ServerUser[] }>("/api/admin", post({ action: "list" })),
+  adminList: () =>
+    request<{ ok: boolean; users: ServerUser[]; idPasswordSet: boolean }>("/api/admin", post({ action: "list" })),
+  changeId: (password: string) => request<DeviceInfo>("/api/id/change", post({ password })),
   admin: (action: string, fields: { user?: string; name?: string; password?: string; admin?: boolean } = {}) =>
     request<{ ok: boolean }>("/api/admin", post({ action, ...fields })),
   device: () => request<DeviceInfo>("/api/device"),

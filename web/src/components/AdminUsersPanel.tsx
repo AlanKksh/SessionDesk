@@ -27,10 +27,14 @@ export default function AdminUsersPanel({ me }: { me: string }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [nu, setNu] = useState({ user: "", name: "", password: "", admin: false });
   const [pwTouched, setPwTouched] = useState(false);
+  const [idPwSet, setIdPwSet] = useState(false);
+  const [idPw, setIdPw] = useState("");
 
   const load = useCallback(async () => {
     try {
-      setUsers((await api.adminList()).users);
+      const r = await api.adminList();
+      setUsers(r.users);
+      setIdPwSet(r.idPasswordSet);
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao carregar");
@@ -102,6 +106,27 @@ export default function AdminUsersPanel({ me }: { me: string }) {
         </label>
         <button type="submit" className="ad-btn">
           + Criar usuário
+        </button>
+      </form>
+
+      <form
+        className="sd-admin-new"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (idPw.length < 6) return setError("A senha de troca de ID precisa ter pelo menos 6 caracteres.");
+          run(async () => {
+            await api.admin("set_id_password", { password: idPw });
+            setIdPw("");
+          }, "Senha de troca de ID salva. Só quem souber essa senha consegue trocar o ID de um PC.");
+        }}
+      >
+        <span className="sd-small" style={{ flex: "1 1 100%" }}>
+          <b>Senha de troca de ID</b> ({idPwSet ? <span className="sd-ok">definida</span> : <span className="sd-warn">não definida: ninguém consegue trocar o ID</span>}).
+          O ID de cada PC nunca muda sozinho; para trocar, a pessoa precisa desta senha.
+        </span>
+        <input className="ad-input" type="password" placeholder={idPwSet ? "nova senha de troca de ID" : "defina a senha de troca de ID"} value={idPw} onChange={(e) => setIdPw(e.target.value)} />
+        <button type="submit" className="ad-btn secondary">
+          {idPwSet ? "Alterar senha" : "Definir senha"}
         </button>
       </form>
 

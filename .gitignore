@@ -37,3 +37,4 @@ desktop.ini
 *.log
 relay/*.bak
 *.tmp
+relay/settings.json

@@ -1,3 +1,4 @@
+import { InputDialog } from "./PcDialogs";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 
@@ -18,6 +19,8 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
   const [relayServer, setRelayServer] = useState("");
   const [allowDirect, setAllowDirect] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [idDialog, setIdDialog] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -62,9 +65,17 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
     onClose();
   };
 
-  const regenId = async () => {
-    await api.updateConfig({ regenerateId: true });
-    onSaved();
+  const changeId = async (pw: string) => {
+    setError("");
+    try {
+      const d = await api.changeId(pw);
+      setIdDialog(false);
+      setInfo(`ID trocado. Novo ID: ${d.idFormatted}`);
+      onSaved();
+    } catch (e) {
+      setIdDialog(false);
+      setError(e instanceof Error ? e.message : "Não foi possível trocar o ID");
+    }
   };
 
   return (
@@ -123,18 +134,32 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
           Iniciar automaticamente com o Windows neste usuário
         </label>
         {error && <p style={{ color: "#ff6b6b", fontSize: 13 }}>{error}</p>}
+        {info && <p className="sd-ok" style={{ fontSize: 13 }}>{info}</p>}
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
           <button type="button" className="ad-btn" onClick={save}>
             Salvar
           </button>
-          <button type="button" className="ad-btn secondary" onClick={regenId}>
-            Novo ID
+          <button type="button" className="ad-btn secondary" onClick={() => setIdDialog(true)}>
+            Trocar ID
           </button>
           <button type="button" className="ad-btn secondary" onClick={onClose}>
             Cancelar
           </button>
         </div>
       </div>
+      {idDialog && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <InputDialog
+            title="Trocar o ID desta sessão"
+            label="Senha de troca de ID (definida pelo administrador). Quem tiver o ID antigo salvo não vai mais encontrar este PC."
+            password
+            extra={() => null}
+            confirmText="Trocar ID"
+            onCancel={() => setIdDialog(false)}
+            onConfirm={(pw) => changeId(pw)}
+          />
+        </div>
+      )}
     </div>
   );
 }

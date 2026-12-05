@@ -37,6 +37,13 @@ O servidor e o Tailscale ligam sozinhos junto com o Windows. O servidor é relig
 3. A pessoa instala o Tailscale e entra com a conta dela.
 4. A pessoa instala o `SessionDesk.exe`, entra com usuário e senha padrão e cria a senha dela.
 
+## O ID de cada PC
+
+O ID é criado na instalação e **nunca muda sozinho**: nem ao reiniciar, nem ao trocar a porta,
+nem ao reinstalar o programa. Para trocar, a pessoa usa **Configurações > Trocar ID** e digita
+a **senha de troca de ID**, que só o administrador define (aba **Usuários**). Enquanto essa senha
+não for definida, ninguém consegue trocar o ID.
+
 ## Depois que o notebook reinicia
 
 - **Volta sozinho:** Tailscale, servidor e contas.

@@ -1,0 +1,37 @@
+# ===== NUNCA enviar para o GitHub =====
+# Chave que assina as atualizações (quem tiver ela consegue publicar versões falsas)
+secrets/
+*.key
+
+# Dados do servidor quando testado localmente: contas, logins, IDs e certificado TLS
+relay/users.json
+relay/tokens.json
+relay/ids.json
+relay/cert.pem
+relay/key.pem
+relay/server.crt
+relay/server.key
+relay/servidor.log*
+relay/updates/
+*.pem
+
+# ===== Gerados no build (recriados pelos scripts) =====
+build/
+dist/
+*.spec
+web/dist/
+web/node_modules/
+node_modules/
+
+# ===== Python =====
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# ===== Editor / sistema =====
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.log

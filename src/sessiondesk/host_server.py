@@ -1,0 +1,542 @@
+import collections
+import ctypes
+import json
+import socket
+import struct
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from sessiondesk.capture import TILE, ScreenCapturer, changed_tiles
+from sessiondesk.input_inject import apply_input_payload
+from sessiondesk.netutil import bind_exclusive, enable_keepalive
+from sessiondesk.protocol import MsgType, pack_message
+from sessiondesk.secure_channel import HostAuth, SecureChannel, VersionTooOld
+
+
+@dataclass
+class ConnectedClient:
+    client_name: str
+    client_id: str
+    address: str
+    connected_at: float
+    visitor_key: str = ""
+    verified: bool = False
+    control: bool = True
+
+
+@dataclass
+class _Peer:
+    chan: SecureChannel
+    client_name: str
+    client_id: str
+    remote_addr: str
+    connected_at: float
+    stop: threading.Event = field(default_factory=threading.Event)
+    wake: threading.Event = field(default_factory=threading.Event)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    dirty: set = field(default_factory=set)
+    need_screen_info: bool = True
+    visitor_key: str = ""
+    verified: bool = False
+    control: bool = True
+
+    def mark(self, tiles: list[int], screen_changed: bool = False) -> None:
+        # Latest content per tile wins: a slow link never builds a backlog,
+        # so the delay does not grow over hours of use.
+        with self.lock:
+            self.dirty.update(tiles)
+            if screen_changed:
+                self.need_screen_info = True
+        self.wake.set()
+
+
+class LoginGuard:
+    """Makes password guessing impractical.
+
+    * 5 wrong passwords from the same origin -> blocked 60 s, then 2, 4, 8 ... up to 60 min.
+    * Many failures from everywhere (distributed attack) -> every attempt gets slower.
+    """
+
+    def __init__(self, max_fails: int = 5):
+        self._max = max_fails
+        self._lock = threading.Lock()
+        self._state: dict[str, list[float]] = {}  # origin -> [fails, locked_until, last_lock_s]
+        self._recent: collections.deque = collections.deque(maxlen=500)
+
+    def retry_after(self, origin: str) -> int:
+        with self._lock:
+            st = self._state.get(origin)
+            if st and st[1] > time.time():
+                return int(st[1] - time.time()) + 1
+        return 0
+
+    def global_delay(self) -> float:
+        now = time.time()
+        with self._lock:
+            n = sum(1 for t in self._recent if now - t < 600)
+        return 0.0 if n < 20 else min(10.0, n / 10)
+
+    def failed(self, origin: str) -> None:
+        now = time.time()
+        with self._lock:
+            self._recent.append(now)
+            st = self._state.setdefault(origin, [0, 0.0, 0.0])
+            st[0] += 1
+            if st[0] >= self._max:
+                st[2] = min(3600.0, st[2] * 2 if st[2] else 60.0)
+                st[1] = now + st[2]
+                st[0] = 0
+            if len(self._state) > 5000:  # bound memory
+                self._state = {k: v for k, v in self._state.items() if v[1] > now}
+
+    def succeeded(self, origin: str) -> None:
+        with self._lock:
+            self._state.pop(origin, None)
+
+
+_ES_CONTINUOUS, _ES_SYSTEM_REQUIRED, _ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+
+
+def _keep_awake(on: bool) -> None:
+    """While someone is connected the notebook must not sleep or turn the screen off."""
+    try:
+        flags = _ES_CONTINUOUS | ((_ES_SYSTEM_REQUIRED | _ES_DISPLAY_REQUIRED) if on else 0)
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        pass
+
+
+class HostServer:
+    """Accepts viewers (own port + relay) and streams this Windows user's whole desktop."""
+
+    def __init__(
+        self,
+        port: int,
+        password: str,
+        auth_salt: bytes,
+        on_client_count: Optional[Callable[[int], None]] = None,
+        on_clients_changed: Optional[Callable[[list[ConnectedClient]], None]] = None,
+        on_visitor_left: Optional[Callable[[ConnectedClient], None]] = None,
+        on_visitor_joined: Optional[Callable[[ConnectedClient], None]] = None,
+        policy: Optional[Callable[[str, str, str, dict], dict]] = None,
+        target_fps: float = 30.0,
+        listen: bool = True,
+    ):
+        # listen=False: no direct IP:port access at all, only through the server
+        # (where only accounts created by the admin get in).
+        self._listen = listen
+        self._port = port
+        self._auth = HostAuth(password, auth_salt)
+        self._on_client_count = on_client_count
+        self._on_clients_changed = on_clients_changed
+        self._on_visitor_left = on_visitor_left
+        self._on_visitor_joined = on_visitor_joined
+        # policy(visitor_id, name, token) -> {"allowed","control","verified","key"}
+        self._policy = policy
+        self._target_fps = target_fps
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._listener: Optional[socket.socket] = None
+        self._peers: list[_Peer] = []
+        self._peers_lock = threading.Lock()
+        self._capturer = ScreenCapturer()
+        self._guard = LoginGuard()
+        # owner's profile, shown to visitors (name, session name, role)
+        self.profile_info: dict = {}
+        self.on_peer_version: Optional[Callable[[str], None]] = None
+        # current picture, as JPEG tiles
+        self._tiles_lock = threading.Lock()
+        self._tiles: list[bytes] = []
+        self._frame_w = 0
+        self._frame_h = 0
+        self.error: str = ""
+
+    @property
+    def port(self) -> int:
+        return self._port
+
+    def update_password(self, password: str, auth_salt: bytes) -> None:
+        self._auth = HostAuth(password, auth_salt)
+
+    @staticmethod
+    def _as_client(p: _Peer) -> ConnectedClient:
+        return ConnectedClient(
+            p.client_name, p.client_id, p.remote_addr, p.connected_at, p.visitor_key, p.verified, p.control
+        )
+
+    def list_clients(self) -> list[ConnectedClient]:
+        with self._peers_lock:
+            return [self._as_client(p) for p in self._peers]
+
+    def set_permissions(self, visitor_key: str, control: bool, blocked: bool) -> None:
+        """Owner changed a visitor's permissions: apply at once to live sessions."""
+        with self._peers_lock:
+            peers = [p for p in self._peers if p.visitor_key == visitor_key]
+        for p in peers:
+            p.control = control
+            try:
+                if blocked:
+                    p.chan.send(MsgType.DENIED, json.dumps({"message": "Acesso bloqueado pelo dono deste PC."}).encode())
+                    self._drop(p)
+                else:
+                    p.chan.send(MsgType.PERMS, json.dumps({"control": control}).encode())
+            except OSError:
+                pass
+        self._publish_clients()
+
+    def disconnect(self, visitor_key: str) -> None:
+        with self._peers_lock:
+            peers = [p for p in self._peers if p.visitor_key == visitor_key]
+        for p in peers:
+            try:
+                p.chan.send(MsgType.DENIED, json.dumps({"message": "Desconectado pelo dono deste PC."}).encode())
+            except OSError:
+                pass
+            self._drop(p)
+
+    @staticmethod
+    def _drop(p: _Peer) -> None:
+        p.stop.set()
+        p.wake.set()
+        try:
+            p.chan.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def start(self) -> None:
+        """Binds the port synchronously so a port conflict is reported immediately."""
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        # Capture runs even without the local port: relay connections still work.
+        threading.Thread(target=self._capture_loop, name="Capture", daemon=True).start()
+        self.error = ""
+        if not self._listen:
+            return
+        try:
+            self._listener = bind_exclusive(self._port)
+        except OSError as e:
+            self.error = f"Porta {self._port} já está em uso por outro programa/usuário ({e.strerror or e})."
+            self._listener = None
+            return
+        self.error = ""
+        self._thread = threading.Thread(target=self._run, name="HostServer", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._listener:
+            try:
+                self._listener.close()
+            except OSError:
+                pass
+        with self._peers_lock:
+            for peer in self._peers:
+                peer.stop.set()
+                peer.wake.set()
+                try:
+                    peer.chan.sock.close()
+                except OSError:
+                    pass
+            self._peers.clear()
+        if self._thread:
+            self._thread.join(timeout=3.0)
+        self._publish_clients()
+
+    def _publish_clients(self) -> None:
+        clients = self.list_clients()
+        if self._on_client_count:
+            self._on_client_count(len(clients))
+        if self._on_clients_changed:
+            self._on_clients_changed(clients)
+
+    def _tune_socket(self, sock: socket.socket) -> None:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024 * 1024)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
+        except OSError:
+            pass
+        enable_keepalive(sock)
+
+    def _run(self) -> None:
+        listener = self._listener
+        assert listener is not None
+        listener.settimeout(1.0)
+        while not self._stop.is_set():
+            try:
+                conn, addr = listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            self._tune_socket(conn)
+            label = f"{addr[0]}:{addr[1]}" if addr else "desconhecido"
+            origin = addr[0] if addr else "?"
+            threading.Thread(target=self._accept_client, args=(conn, label, origin), daemon=True).start()
+
+    def handle_incoming(self, conn: socket.socket, label: str, origin: str = "relay", account: Optional[dict] = None) -> None:
+        """A viewer arriving through the server, which tells us its ACCOUNT."""
+        if self._stop.is_set():
+            conn.close()
+            return
+        try:
+            self._tune_socket(conn)
+        except OSError:
+            pass
+        threading.Thread(target=self._accept_client, args=(conn, label, origin, account), daemon=True).start()
+
+    # ------------------------------------------------------------ login
+    def _login(self, conn: socket.socket, origin: str) -> Optional[tuple[SecureChannel, dict]]:
+        retry = self._guard.retry_after(origin)
+        if retry:
+            # Locked: do not even look at the password.
+            try:
+                conn.sendall(pack_message(MsgType.AUTH_FAIL, json.dumps({"reason": "locked", "retry": retry}).encode()))
+            except OSError:
+                pass
+            return None
+        delay = self._guard.global_delay()
+        if delay:
+            time.sleep(delay)
+        try:
+            chan, info = self._auth.handshake(conn)
+        except VersionTooOld:
+            from sessiondesk import __version__
+
+            try:
+                conn.sendall(pack_message(MsgType.AUTH_FAIL, json.dumps({"reason": "version", "app": __version__}).encode()))
+            except OSError:
+                pass
+            return None
+        except (ConnectionError, OSError, ValueError, KeyError, UnicodeError):
+            return None
+        if self.on_peer_version and info.get("app"):
+            try:
+                self.on_peer_version(info["app"])  # a newer visitor -> look for our update now
+            except Exception:
+                pass
+        if chan is None:
+            self._guard.failed(origin)
+            time.sleep(1.0)
+            try:
+                conn.sendall(pack_message(MsgType.AUTH_FAIL, b"{}"))
+            except OSError:
+                pass
+            return None
+        self._guard.succeeded(origin)
+        return chan, info
+
+    def _accept_client(self, conn: socket.socket, label: str, origin: str, account: Optional[dict] = None) -> None:
+        conn.settimeout(20.0)
+        result = self._login(conn, origin)
+        if result is None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+            return
+        chan, info = result
+        # Who is this visitor? (sent encrypted, with a secret token bound to its ID)
+        try:
+            t, payload = chan.recv()
+            ident = json.loads(payload.decode("utf-8")) if t == MsgType.IDENTIFY else {}
+        except (ConnectionError, OSError, ValueError):
+            conn.close()
+            return
+        vid = str(ident.get("id") or info["id"])[:32]
+        vname = str(ident.get("name") or info["name"])[:64]
+        decision = {"allowed": True, "control": True, "verified": False, "key": vid}
+        if self._policy:
+            try:
+                extra = {k: str(ident.get(k) or "")[:80] for k in ("role", "contact")}
+                if account and account.get("user"):
+                    extra["account"] = account["user"]
+                    extra["account_name"] = account.get("name", "")
+                decision = self._policy(vid, vname, str(ident.get("token") or ""), extra)
+            except Exception:
+                pass
+        if not decision.get("allowed", True):
+            try:
+                chan.send(MsgType.DENIED, json.dumps({"message": "Acesso bloqueado pelo dono deste PC."}).encode())
+            except OSError:
+                pass
+            conn.close()
+            return
+        try:
+            perms = {"control": bool(decision.get("control", True)), "host": self.profile_info}
+            chan.send(MsgType.PERMS, json.dumps(perms).encode())
+        except OSError:
+            conn.close()
+            return
+        # Blocking reads: an idle viewer must never be dropped.
+        # Dead links are detected by TCP keepalive; stop() closes the socket.
+        conn.settimeout(None)
+        peer = _Peer(
+            chan=chan,
+            client_name=vname,
+            client_id=vid,
+            remote_addr=label,
+            connected_at=time.time(),
+            visitor_key=str(decision.get("key") or vid),
+            verified=bool(decision.get("verified")),
+            control=bool(decision.get("control", True)),
+        )
+        with self._tiles_lock:
+            peer.dirty = set(range(len(self._tiles)))  # full picture first
+        with self._peers_lock:
+            self._peers.append(peer)
+        self._publish_clients()
+        visitor = self._as_client(peer)
+        if self._on_visitor_joined:
+            try:
+                self._on_visitor_joined(visitor)
+            except Exception:
+                pass
+        threading.Thread(target=self._peer_sender, args=(peer,), daemon=True).start()
+        try:
+            while not self._stop.is_set() and not peer.stop.is_set():
+                try:
+                    msg_type, payload = chan.recv()
+                except (ConnectionError, OSError, ValueError):
+                    break
+                if msg_type == MsgType.PING:
+                    try:
+                        chan.send(MsgType.PONG)
+                    except OSError:
+                        break
+                elif msg_type == MsgType.INPUT:
+                    if not peer.control:
+                        continue  # view only: the owner blocked mouse/keyboard
+                    w, h = self._capturer.primary_size()
+                    try:
+                        apply_input_payload(payload, w, h, self._capturer.left, self._capturer.top)
+                    except Exception:
+                        # e.g. SendInput blocked by a UAC prompt or lock screen:
+                        # ignore this event, keep the session alive.
+                        pass
+        finally:
+            peer.stop.set()
+            peer.wake.set()
+            with self._peers_lock:
+                if peer in self._peers:
+                    self._peers.remove(peer)
+            try:
+                conn.close()
+            except OSError:
+                pass
+            if self._on_visitor_left:
+                try:
+                    self._on_visitor_left(visitor)
+                except Exception:
+                    pass
+            self._publish_clients()
+
+    # ------------------------------------------------------------ streaming
+    def _screen_info(self) -> bytes:
+        w, h = self._capturer.primary_size()
+        return struct.pack(">IIII", w, h, self._frame_w, self._frame_h)
+
+    def _peer_sender(self, peer: _Peer) -> None:
+        try:
+            while not self._stop.is_set() and not peer.stop.is_set():
+                peer.wake.wait(1.0)
+                peer.wake.clear()
+                with peer.lock:
+                    dirty = peer.dirty
+                    peer.dirty = set()
+                    send_info = peer.need_screen_info
+                    peer.need_screen_info = False
+                with self._tiles_lock:
+                    if send_info or dirty:
+                        info = self._screen_info()
+                    tiles = [(i, self._tiles[i]) for i in sorted(dirty) if i < len(self._tiles)]
+                    fw, fh = self._frame_w, self._frame_h
+                if send_info:
+                    peer.chan.send(MsgType.SCREEN_INFO, info)
+                if not tiles:
+                    continue
+                cols = (fw + TILE - 1) // TILE
+                # Pack in batches so one message never gets huge.
+                batch: list[bytes] = []
+                size = 0
+                for i, jpeg in tiles:
+                    r, c = divmod(i, cols)
+                    x, y = c * TILE, r * TILE
+                    w, h = min(TILE, fw - x), min(TILE, fh - y)
+                    batch.append(struct.pack(">HHHHI", x, y, w, h, len(jpeg)) + jpeg)
+                    size += len(jpeg)
+                    if size > 512 * 1024:
+                        peer.chan.send(MsgType.TILES, struct.pack(">H", len(batch)) + b"".join(batch))
+                        batch, size = [], 0
+                if batch:
+                    peer.chan.send(MsgType.TILES, struct.pack(">H", len(batch)) + b"".join(batch))
+        except (OSError, ConnectionError):
+            pass
+        peer.stop.set()
+        try:
+            peer.chan.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def _capture_loop(self) -> None:
+        interval = 1.0 / self._target_fps if self._target_fps > 0 else 0.033
+        prev: Optional[bytes] = None
+        awake = False
+        try:
+            while not self._stop.is_set():
+                with self._peers_lock:
+                    peers = list(self._peers)
+                if not peers:
+                    if awake:
+                        _keep_awake(False)
+                        awake = False
+                    prev = None
+                    time.sleep(0.15)
+                    continue
+                if not awake:
+                    _keep_awake(True)
+                    awake = True
+                started = time.perf_counter()
+                try:
+                    img = self._capturer.grab()
+                    w, h = img.size
+                    cur = img.tobytes()
+                    resized = (w, h) != (self._frame_w, self._frame_h)
+                    changed = changed_tiles(None if resized else prev, cur, w, h)
+                    prev = cur
+                    if changed:
+                        cols = (w + TILE - 1) // TILE
+                        encoded = {}
+                        for i in changed:
+                            r, c = divmod(i, cols)
+                            box = (c * TILE, r * TILE, min(w, (c + 1) * TILE), min(h, (r + 1) * TILE))
+                            encoded[i] = self._capturer.encode_tile(img, box)
+                        with self._tiles_lock:
+                            if resized:
+                                self._frame_w, self._frame_h = w, h
+                                self._tiles = [b""] * (cols * ((h + TILE - 1) // TILE))
+                            for i, jpeg in encoded.items():
+                                self._tiles[i] = jpeg
+                        with self._peers_lock:
+                            peers = list(self._peers)
+                        for peer in peers:
+                            peer.mark(changed, screen_changed=resized)
+                except Exception:
+                    # Screen temporarily unavailable (lock screen, UAC, resolution change):
+                    # keep the session, retry on the next tick.
+                    self._capturer.reset()
+                    prev = None
+                    time.sleep(0.5)
+                    continue
+                elapsed = time.perf_counter() - started
+                time.sleep(max(0.0, interval - elapsed))
+        finally:
+            if awake:
+                _keep_awake(False)
+            try:
+                self._capturer.close()
+            except Exception:
+                pass

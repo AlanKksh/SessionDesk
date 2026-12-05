@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, ServerUser } from "../api/client";
+import { ConfirmDialog, InputDialog } from "./PcDialogs";
+
+/** Default password suggested for new users and resets: "<usuario>123456". */
+const defaultPassword = (user: string) => `${user.toLowerCase().replace(/\s+/g, "")}123456`;
+
+function when(iso: string) {
+  if (!iso) return "nunca";
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? iso : d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+const fmtId = (id: string) => id.replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3 $4");
+
+type Dialog =
+  | { kind: "reset"; u: ServerUser }
+  | { kind: "rename"; u: ServerUser }
+  | { kind: "delete"; u: ServerUser }
+  | null;
+
+/** Only shown to the master/admin account: manage who can use the program. */
+export default function AdminUsersPanel({ me }: { me: string }) {
+  const [users, setUsers] = useState<ServerUser[]>([]);
+  const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [nu, setNu] = useState({ user: "", name: "", password: "", admin: false });
+  const [pwTouched, setPwTouched] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setUsers((await api.adminList()).users);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao carregar");
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 8000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setError("");
+    try {
+      await fn();
+      setInfo(ok);
+      setTimeout(() => setInfo(""), 6000);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro");
+    }
+  };
+
+  const create = (e: React.FormEvent) => {
+    e.preventDefault();
+    const user = nu.user.trim().toLowerCase();
+    const password = nu.password || defaultPassword(user);
+    if (!user) return setError("Informe o usuário.");
+    run(async () => {
+      await api.admin("create", { user, name: nu.name.trim() || user, password, admin: nu.admin });
+      setNu({ user: "", name: "", password: "", admin: false });
+      setPwTouched(false);
+    }, `Usuário "${user}" criado. Senha padrão: ${password} — no 1º login ele cria a senha dele.`);
+  };
+
+  return (
+    <section className="sd-panel">
+      <h3 className="sd-section-title">Administração de usuários</h3>
+      <p className="sd-muted">
+        Só quem tem uma conta criada aqui consegue usar o SessionDesk (ser acessado ou acessar), mesmo sabendo o ID.
+        Você define a senha padrão; no primeiro login a pessoa é obrigada a criar a própria senha, que nem você fica
+        sabendo.
+      </p>
+
+      <form className="sd-admin-new" onSubmit={create}>
+        <input
+          className="ad-input"
+          placeholder="usuário (ex.: maria)"
+          value={nu.user}
+          onChange={(e) => {
+            const user = e.target.value;
+            setNu((s) => ({ ...s, user, password: pwTouched ? s.password : user ? defaultPassword(user) : "" }));
+          }}
+        />
+        <input className="ad-input" placeholder="Nome completo" value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} />
+        <input
+          className="ad-input"
+          placeholder="senha padrão"
+          value={nu.password}
+          onChange={(e) => {
+            setPwTouched(true);
+            setNu({ ...nu, password: e.target.value });
+          }}
+        />
+        <label className="ad-check">
+          <input type="checkbox" checked={nu.admin} onChange={(e) => setNu({ ...nu, admin: e.target.checked })} />
+          administrador
+        </label>
+        <button type="submit" className="ad-btn">
+          + Criar usuário
+        </button>
+      </form>
+
+      {info && <p className="sd-ok">{info}</p>}
+      {error && <p className="sd-error">{error}</p>}
+
+      <table className="sd-admin-table">
+        <thead>
+          <tr>
+            <th>Usuário</th>
+            <th>Situação</th>
+            <th>Online agora</th>
+            <th>Último login</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.user} className={u.disabled ? "disabled" : ""}>
+              <td>
+                <b>{u.name}</b>
+                <div className="sd-muted sd-small">
+                  {u.user}
+                  {u.admin && <span className="sd-badge">admin</span>}
+                  {u.user === me && <span className="sd-badge">você</span>}
+                </div>
+              </td>
+              <td>
+                {u.disabled ? (
+                  <span className="sd-warn">desativado</span>
+                ) : u.mustChange ? (
+                  <span className="sd-warn">aguardando criar senha</span>
+                ) : (
+                  <span className="sd-ok">ativo</span>
+                )}
+              </td>
+              <td className="sd-small">{u.onlineIds.length ? u.onlineIds.map(fmtId).join(", ") : "—"}</td>
+              <td className="sd-small">{when(u.lastLogin)}</td>
+              <td className="sd-admin-actions">
+                <div>
+                <button type="button" className="ad-btn small" onClick={() => setDialog({ kind: "reset", u })}>
+                  Redefinir senha
+                </button>
+                <button type="button" className="ad-btn small secondary" onClick={() => setDialog({ kind: "rename", u })}>
+                  Renomear
+                </button>
+                {u.user !== me && (
+                  <>
+                    <button
+                      type="button"
+                      className="ad-btn small secondary"
+                      onClick={() =>
+                        run(() => api.admin(u.disabled ? "enable" : "disable", { user: u.user }), u.disabled ? `${u.user} reativado.` : `${u.user} desativado e desconectado.`)
+                      }
+                    >
+                      {u.disabled ? "Reativar" : "Desativar"}
+                    </button>
+                    <button
+                      type="button"
+                      className="ad-btn small secondary"
+                      onClick={() => run(() => api.admin("set_admin", { user: u.user, admin: !u.admin }), "Permissão alterada.")}
+                    >
+                      {u.admin ? "Tirar admin" : "Tornar admin"}
+                    </button>
+                    <button type="button" className="ad-btn small danger" onClick={() => setDialog({ kind: "delete", u })}>
+                      Excluir
+                    </button>
+                  </>
+                )}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {dialog?.kind === "reset" && (
+        <InputDialog
+          title={`Redefinir senha de ${dialog.u.name}`}
+          label="Nova senha padrão (a pessoa terá que trocar no próximo login)"
+          initial={defaultPassword(dialog.u.user)}
+          confirmText="Redefinir"
+          onCancel={() => setDialog(null)}
+          onConfirm={(pw) => {
+            const u = dialog.u;
+            setDialog(null);
+            run(() => api.admin("reset", { user: u.user, password: pw }), `Senha de ${u.user} redefinida para "${pw}". Ele foi desconectado e vai criar uma nova no próximo login.`);
+          }}
+        />
+      )}
+      {dialog?.kind === "rename" && (
+        <InputDialog
+          title={`Renomear ${dialog.u.user}`}
+          label="Nome completo"
+          initial={dialog.u.name}
+          confirmText="Salvar"
+          onCancel={() => setDialog(null)}
+          onConfirm={(name) => {
+            const u = dialog.u;
+            setDialog(null);
+            run(() => api.admin("rename", { user: u.user, name }), "Nome alterado.");
+          }}
+        />
+      )}
+      {dialog?.kind === "delete" && (
+        <ConfirmDialog
+          title={`Excluir ${dialog.u.name}?`}
+          text="A conta é apagada e a pessoa é desconectada na hora. Para voltar a usar, será preciso criar a conta de novo."
+          confirmText="Excluir"
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            const u = dialog.u;
+            setDialog(null);
+            run(() => api.admin("delete", { user: u.user }), `${u.user} excluído.`);
+          }}
+        />
+      )}
+    </section>
+  );
+}

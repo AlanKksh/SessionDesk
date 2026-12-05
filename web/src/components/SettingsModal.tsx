@@ -1,0 +1,140 @@
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+};
+
+export default function SettingsModal({ open, onClose, onSaved }: Props) {
+  const [displayName, setDisplayName] = useState("");
+  const [operatorName, setOperatorName] = useState("");
+  const [port, setPort] = useState(47800);
+  const [password, setPassword] = useState("");
+  const [allowIncoming, setAllowIncoming] = useState(true);
+  const [unattended, setUnattended] = useState(true);
+  const [autostart, setAutostart] = useState(false);
+  const [relayServer, setRelayServer] = useState("");
+  const [allowDirect, setAllowDirect] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    api.configWithPassword().then((c) => {
+      setDisplayName(c.device.displayName);
+      setOperatorName(c.device.operatorName || c.device.displayName);
+      setPort(c.device.port);
+      setPassword(c.password);
+      setAllowIncoming(c.device.allowIncoming);
+      setUnattended(c.device.unattendedAccess);
+      setAutostart(c.device.autostart);
+      setRelayServer(c.device.relayServer || "");
+      setAllowDirect(!!c.device.allowDirect);
+    });
+  }, [open]);
+
+  if (!open) return null;
+
+  const save = async () => {
+    setError("");
+    if (password.trim().length < 8) {
+      setError("A senha de acesso precisa ter pelo menos 8 caracteres.");
+      return;
+    }
+    try {
+      await api.updateConfig({
+      displayName,
+      operatorName,
+      listenPort: port,
+      password,
+      allowIncoming,
+      unattendedAccess: unattended,
+      autostart,
+      relayServer,
+      allowDirect,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao salvar");
+      return;
+    }
+    onSaved();
+    onClose();
+  };
+
+  const regenId = async () => {
+    await api.updateConfig({ regenerateId: true });
+    onSaved();
+  };
+
+  return (
+    <div className="ad-modal-backdrop" onClick={onClose}>
+      <div className="ad-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Configuração desta sessão Windows</h2>
+        <div className="ad-form-row">
+          <label>Nome desta sessão Windows</label>
+          <input className="ad-input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        </div>
+        <div className="ad-form-row">
+          <label>Seu nome ao conectar em outro PC</label>
+          <input className="ad-input" value={operatorName} onChange={(e) => setOperatorName(e.target.value)} />
+        </div>
+        <div className="ad-form-row">
+          <label>Porta exclusiva deste usuário</label>
+          <input
+            className="ad-input"
+            type="number"
+            value={port}
+            onChange={(e) => setPort(Number(e.target.value))}
+          />
+        </div>
+        <div className="ad-form-row">
+          <label>Senha de acesso a esta sessão (mín. 8 caracteres — você define, e quem conecta precisa dela)</label>
+          <input
+            className="ad-input"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
+        <div className="ad-form-row">
+          <label>Servidor de passagem (ex.: 123.45.67.89:21116)</label>
+          <input
+            className="ad-input"
+            placeholder="endereço do servidor (fornecido pelo administrador)"
+            value={relayServer}
+            onChange={(e) => setRelayServer(e.target.value)}
+          />
+        </div>
+        <label className="ad-check">
+          <input type="checkbox" checked={allowIncoming} onChange={(e) => setAllowIncoming(e.target.checked)} />
+          Programa aberto para conexões
+        </label>
+        <label className="ad-check">
+          <input type="checkbox" checked={unattended} onChange={(e) => setUnattended(e.target.checked)} />
+          Acesso remoto com senha (estilo AnyDesk)
+        </label>
+        <label className="ad-check">
+          <input type="checkbox" checked={allowDirect} onChange={(e) => setAllowDirect(e.target.checked)} />
+          Aceitar também conexão direta por IP:porta na rede local (menos seguro: não exige conta)
+        </label>
+        <label className="ad-check">
+          <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
+          Iniciar automaticamente com o Windows neste usuário
+        </label>
+        {error && <p style={{ color: "#ff6b6b", fontSize: 13 }}>{error}</p>}
+        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+          <button type="button" className="ad-btn" onClick={save}>
+            Salvar
+          </button>
+          <button type="button" className="ad-btn secondary" onClick={regenId}>
+            Novo ID
+          </button>
+          <button type="button" className="ad-btn secondary" onClick={onClose}>
+            Cancelar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

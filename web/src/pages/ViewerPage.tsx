@@ -1,0 +1,296 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { api } from "../api/client";
+import UpdateButton from "../components/UpdateButton";
+
+export type ViewerTarget = {
+  host: string;
+  port: number;
+  password: string;
+  connectionId?: string;
+  peerId?: string;
+  name?: string;
+};
+
+type Pos = { x: number; y: number };
+
+export default function ViewerPage() {
+  // Password comes in router state (memory), never in the URL/history.
+  const target = (useLocation().state || null) as ViewerTarget | null;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const remoteRef = useRef({ w: 1, h: 1 });
+  const pendingMove = useRef<Pos | null>(null);
+  const moveScheduled = useRef(false);
+  const queue = useRef<ArrayBuffer[]>([]);
+  const drawing = useRef(false);
+  const controlRef = useRef(true);
+  const [control, setControl] = useState(true);
+  const [errorCode, setErrorCode] = useState("");
+  const [hostLabel, setHostLabel] = useState("");
+  const pressedKeys = useRef<Set<number>>(new Set());
+  const [status, setStatus] = useState("Conectando...");
+  const [fps, setFps] = useState(0);
+  const frameCount = useRef(0);
+
+  const send = useCallback((payload: Record<string, unknown>) => {
+    if (!controlRef.current) return; // view only: the owner of that PC blocked mouse/keyboard
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "input", ...payload }));
+    }
+  }, []);
+
+  // Changed screen squares: [u16 count] then per square [u16 x,y,w,h][u32 len][jpeg].
+  // Every message must be drawn (each carries different squares), in order.
+  const drawTiles = useCallback(async () => {
+    if (drawing.current) return;
+    drawing.current = true;
+    try {
+      while (queue.current.length) {
+        const buf = queue.current.shift()!;
+        const view = new DataView(buf);
+        const count = view.getUint16(0);
+        let off = 2;
+        const jobs: Promise<void>[] = [];
+        const ctx = canvasRef.current?.getContext("2d");
+        for (let i = 0; i < count; i++) {
+          const x = view.getUint16(off);
+          const y = view.getUint16(off + 2);
+          const len = view.getUint32(off + 8);
+          off += 12;
+          const blob = new Blob([new Uint8Array(buf, off, len)], { type: "image/jpeg" });
+          off += len;
+          jobs.push(
+            createImageBitmap(blob)
+              .then((bmp) => {
+                ctx?.drawImage(bmp, x, y);
+                bmp.close();
+              })
+              .catch(() => undefined)
+          );
+        }
+        await Promise.all(jobs);
+        frameCount.current += 1;
+        if (canvasRef.current) canvasRef.current.dataset.drawn = "1";
+      }
+    } finally {
+      drawing.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setFps(frameCount.current);
+      frameCount.current = 0;
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    const hasRoute = (target?.host && target.port) || target?.peerId || target?.connectionId;
+    if (!target || !hasRoute || (!target.password && !target.connectionId)) {
+      setStatus("Parâmetros inválidos — volte e conecte novamente");
+      return;
+    }
+    let closedByUser = false;
+    let retry = 0;
+    let retryTimer: number | undefined;
+
+    const open = () => {
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws/remote`);
+      ws.binaryType = "arraybuffer";
+      wsRef.current = ws;
+      let fatal = false;
+      ws.onopen = () => {
+        ws.send(
+          JSON.stringify({
+            host: target.host,
+            port: target.port,
+            password: target.password,
+            connectionId: target.connectionId || undefined,
+            peerId: target.peerId || undefined,
+          })
+        );
+      };
+      ws.onmessage = (ev) => {
+        if (typeof ev.data !== "string") {
+          queue.current.push(ev.data as ArrayBuffer);
+          drawTiles();
+          return;
+        }
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "ready" || msg.type === "screen") {
+          remoteRef.current = { w: msg.width, h: msg.height };
+          const canvas = canvasRef.current;
+          if (canvas && (canvas.width !== msg.frameWidth || canvas.height !== msg.frameHeight)) {
+            canvas.width = msg.frameWidth; // resizing clears it; full picture follows
+            canvas.height = msg.frameHeight;
+          }
+          if (msg.type === "ready") {
+            retry = 0;
+            setStatus("Conectado (criptografado)");
+            shellRef.current?.focus();
+          }
+        } else if (msg.type === "perms") {
+          controlRef.current = !!msg.control;
+          setControl(!!msg.control);
+          if (msg.host?.name) setHostLabel(`${msg.host.name}${msg.host.session ? ` — ${msg.host.session}` : ""}`);
+        } else if (msg.type === "error") {
+          if (msg.fatal || msg.message === "invalid_params") {
+            fatal = true; // wrong password / blocked / version: do not keep retrying
+          }
+          setErrorCode(msg.code || "");
+          setStatus(msg.message === "invalid_params" ? "Parâmetros inválidos" : msg.message || "Erro");
+        }
+      };
+      ws.onclose = () => {
+        wsRef.current = null;
+        if (closedByUser || fatal) return;
+        // Network hiccup: reconnect automatically (1s, 2s, 4s ... max 10s).
+        const delay = Math.min(10000, 1000 * 2 ** retry);
+        retry += 1;
+        setStatus(`Conexão perdida — reconectando em ${Math.round(delay / 1000)}s...`);
+        retryTimer = window.setTimeout(open, delay);
+      };
+    };
+    open();
+    return () => {
+      closedByUser = true;
+      window.clearTimeout(retryTimer);
+      wsRef.current?.close();
+    };
+  }, [target, drawTiles]);
+
+  // Last screen seen -> thumbnail on the PC card (like AnyDesk).
+  useEffect(() => {
+    const id = target?.connectionId;
+    if (!id) return;
+    const save = () => {
+      const canvas = canvasRef.current;
+      if (!canvas || canvas.width < 50 || frameCount.current === 0 && canvas.dataset.drawn !== "1") return;
+      const w = 360;
+      const h = Math.round((canvas.height / canvas.width) * w);
+      const small = document.createElement("canvas");
+      small.width = w;
+      small.height = h;
+      small.getContext("2d")?.drawImage(canvas, 0, 0, w, h);
+      api.saveThumb(id, small.toDataURL("image/jpeg", 0.75)).catch(() => undefined);
+    };
+    const t = setInterval(save, 30000);
+    return () => {
+      clearInterval(t);
+      save();
+    };
+  }, [target]);
+
+  const releaseAllKeys = useCallback(() => {
+    for (const vk of pressedKeys.current) send({ kind: "key", vk, down: false });
+    pressedKeys.current.clear();
+  }, [send]);
+
+  useEffect(() => {
+    window.addEventListener("blur", releaseAllKeys);
+    return () => window.removeEventListener("blur", releaseAllKeys);
+  }, [releaseAllKeys]);
+
+  // Wheel must be non-passive to prevent page scroll.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.deltaY === 0) return;
+      // Browser: positive = down. Windows: positive = up, 120 per notch.
+      const notches = Math.max(1, Math.round(Math.abs(e.deltaY) / 100));
+      send({ kind: "wheel", delta: (e.deltaY > 0 ? -120 : 120) * notches });
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, [send]);
+
+  const mapPos = (clientX: number, clientY: number): Pos | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    if (x < 0 || y < 0 || x > rect.width || y > rect.height) return null;
+    return {
+      x: Math.round((x / rect.width) * remoteRef.current.w),
+      y: Math.round((y / rect.height) * remoteRef.current.h),
+    };
+  };
+
+  // Mouse moves: at most one per animation frame (~60/s) instead of hundreds.
+  const onMouseMove = (e: React.MouseEvent) => {
+    const p = mapPos(e.clientX, e.clientY);
+    if (!p) return;
+    pendingMove.current = p;
+    if (moveScheduled.current) return;
+    moveScheduled.current = true;
+    requestAnimationFrame(() => {
+      moveScheduled.current = false;
+      if (pendingMove.current) send({ kind: "move", ...pendingMove.current });
+      pendingMove.current = null;
+    });
+  };
+
+  const button = (e: React.MouseEvent) => (e.button === 2 ? 1 : e.button === 1 ? 2 : 0);
+
+  const onMouseDown = (e: React.MouseEvent) => {
+    shellRef.current?.focus();
+    const p = mapPos(e.clientX, e.clientY);
+    if (!p) return;
+    e.preventDefault();
+    send({ kind: "click", button: button(e), down: true, ...p });
+  };
+
+  const onMouseUp = (e: React.MouseEvent) => {
+    const p = mapPos(e.clientX, e.clientY);
+    if (!p) return;
+    send({ kind: "click", button: button(e), down: false, ...p });
+  };
+
+  const onKey = (e: React.KeyboardEvent, down: boolean) => {
+    e.preventDefault();
+    const vk = e.keyCode;
+    if (!vk) return;
+    if (down) pressedKeys.current.add(vk);
+    else pressedKeys.current.delete(vk);
+    send({ kind: "key", vk, down });
+  };
+
+  return (
+    <div
+      ref={shellRef}
+      className="viewer-shell"
+      tabIndex={0}
+      onKeyDown={(e) => onKey(e, true)}
+      onKeyUp={(e) => onKey(e, false)}
+    >
+      <div className="viewer-toolbar">
+        <Link to="/" className="ad-btn secondary">
+          Voltar
+        </Link>
+        <strong>{hostLabel || target?.name || target?.peerId || (target ? `${target.host}:${target.port}` : "SessionDesk")}</strong>
+        <span style={{ color: "#aaa", fontSize: 13 }}>
+          {status}
+          {status.startsWith("Conectado") ? ` · ${fps} atualizações/s` : ""}
+        </span>
+        {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
+        {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
+      </div>
+      <div className="viewer-stage interactive" onContextMenu={(e) => e.preventDefault()}>
+        <canvas
+          ref={canvasRef}
+          onMouseMove={onMouseMove}
+          onMouseDown={onMouseDown}
+          onMouseUp={onMouseUp}
+        />
+      </div>
+    </div>
+  );
+}

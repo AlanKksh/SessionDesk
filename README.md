@@ -111,7 +111,7 @@ O servidor e o Tailscale ligam sozinhos junto com o Windows. O servidor é relig
 
 ## Cada pessoa que vai usar
 
-1. Você cria o usuário na aba **Usuários** do SessionDesk (a senha padrão sugerida é `nome123456`).
+1. Você cria o usuário na aba **Usuários** do SessionDesk (a senha padrão de todos é `Inicial123456`; a pessoa cria a dela no primeiro login).
 2. Você dá acesso ao notebook pelo Tailscale. Até 6 pessoas: convide para a sua rede. Mais que
    isso: em <https://login.tailscale.com/admin/machines>, abra `...` do notebook e use **Share**.
 3. A pessoa instala o Tailscale e entra com a conta dela.

@@ -99,6 +99,37 @@ class LoginGuard:
 _ES_CONTINUOUS, _ES_SYSTEM_REQUIRED, _ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
 
 
+def windows_session_connected() -> bool:
+    """False when this Windows session is disconnected (nobody's screen shows it), when
+    Windows usually gives a black picture and ignores mouse/keyboard."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        wts = ctypes.windll.wtsapi32
+        buf = ctypes.c_void_p()
+        size = wintypes.DWORD()
+        WTS_CURRENT_SESSION = 0xFFFFFFFF
+        WTSConnectState = 8
+        if not wts.WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSConnectState, ctypes.byref(buf), ctypes.byref(size)):
+            return True
+        try:
+            state = ctypes.cast(buf, ctypes.POINTER(ctypes.c_int)).contents.value
+        finally:
+            wts.WTSFreeMemory(buf)
+        return state not in (4,)  # 4 = WTSDisconnected
+    except (OSError, AttributeError, ValueError):
+        return True
+
+
+SESSION_NOTICES = {
+    "disconnected": "A sessão do Windows deste usuário está desconectada: a imagem pode ficar preta e o "
+    "mouse/teclado podem não responder até alguém entrar nela de novo.",
+    "unavailable": "A tela deste PC está indisponível agora (tela de bloqueio, aviso do Windows ou troca de "
+    "resolução). Tentando de novo...",
+}
+
+
 def _keep_awake(on: bool) -> None:
     """While someone is connected the notebook must not sleep or turn the screen off."""
     try:
@@ -145,6 +176,7 @@ class HostServer:
         self._guard = LoginGuard()
         # owner's profile, shown to visitors (name, session name, role)
         self.profile_info: dict = {}
+        self.session_issue = ""  # "" | "disconnected" | "unavailable"
         self.on_peer_version: Optional[Callable[[str], None]] = None
         # current picture, as JPEG tiles
         self._tiles_lock = threading.Lock()
@@ -181,10 +213,25 @@ class HostServer:
                     p.chan.send(MsgType.DENIED, json.dumps({"message": "Acesso bloqueado pelo dono deste PC."}).encode())
                     self._drop(p)
                 else:
-                    p.chan.send(MsgType.PERMS, json.dumps({"control": control}).encode())
+                    p.chan.send(MsgType.PERMS, json.dumps(self._perms(control)).encode())
             except OSError:
                 pass
         self._publish_clients()
+
+    def _perms(self, control: bool) -> dict:
+        return {"control": control, "notice": SESSION_NOTICES.get(self.session_issue, "")}
+
+    def _set_session_issue(self, issue: str) -> None:
+        if issue == self.session_issue:
+            return
+        self.session_issue = issue
+        with self._peers_lock:
+            peers = list(self._peers)
+        for p in peers:
+            try:
+                p.chan.send(MsgType.PERMS, json.dumps(self._perms(p.control)).encode())
+            except OSError:
+                pass
 
     def disconnect(self, visitor_key: str) -> None:
         with self._peers_lock:
@@ -366,7 +413,7 @@ class HostServer:
             conn.close()
             return
         try:
-            perms = {"control": bool(decision.get("control", True)), "host": self.profile_info}
+            perms = {**self._perms(bool(decision.get("control", True))), "host": self.profile_info}
             chan.send(MsgType.PERMS, json.dumps(perms).encode())
         except OSError:
             conn.close()
@@ -485,6 +532,8 @@ class HostServer:
         interval = 1.0 / self._target_fps if self._target_fps > 0 else 0.033
         prev: Optional[bytes] = None
         awake = False
+        next_session_check = 0.0
+        failing_since = 0.0
         try:
             while not self._stop.is_set():
                 with self._peers_lock:
@@ -500,6 +549,12 @@ class HostServer:
                     _keep_awake(True)
                     awake = True
                 started = time.perf_counter()
+                if started >= next_session_check:
+                    next_session_check = started + 2.0
+                    if not windows_session_connected():
+                        self._set_session_issue("disconnected")
+                    elif self.session_issue == "disconnected":
+                        self._set_session_issue("")
                 try:
                     img = self._capturer.grab()
                     w, h = img.size
@@ -524,9 +579,16 @@ class HostServer:
                             peers = list(self._peers)
                         for peer in peers:
                             peer.mark(changed, screen_changed=resized)
+                    failing_since = 0.0
+                    if self.session_issue == "unavailable":
+                        self._set_session_issue("")
                 except Exception:
                     # Screen temporarily unavailable (lock screen, UAC, resolution change):
-                    # keep the session, retry on the next tick.
+                    # keep the session, retry on the next tick; tell viewers if it lasts.
+                    now = time.perf_counter()
+                    failing_since = failing_since or now
+                    if now - failing_since > 3.0 and self.session_issue != "disconnected":
+                        self._set_session_issue("unavailable")
                     self._capturer.reset()
                     prev = None
                     time.sleep(0.5)

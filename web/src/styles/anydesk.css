@@ -1165,3 +1165,11 @@ body {
 .ad-btn.danger {
   background: #c8302a;
 }
+
+.viewer-notice {
+  background: #5a3b00;
+  color: #ffd27a;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-bottom: 1px solid #8a5a00;
+}

@@ -29,6 +29,7 @@ export default function ViewerPage() {
   const [control, setControl] = useState(true);
   const [errorCode, setErrorCode] = useState("");
   const [hostLabel, setHostLabel] = useState("");
+  const [notice, setNotice] = useState("");
   const pressedKeys = useRef<Set<number>>(new Set());
   const [status, setStatus] = useState("Conectando...");
   const [fps, setFps] = useState(0);
@@ -137,6 +138,7 @@ export default function ViewerPage() {
         } else if (msg.type === "perms") {
           controlRef.current = !!msg.control;
           setControl(!!msg.control);
+          setNotice(msg.notice || "");
           if (msg.host?.name) setHostLabel(`${msg.host.name}${msg.host.session ? ` — ${msg.host.session}` : ""}`);
         } else if (msg.type === "error") {
           if (msg.fatal || msg.message === "invalid_params") {
@@ -283,6 +285,7 @@ export default function ViewerPage() {
         {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
         {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
       </div>
+      {notice && <div className="viewer-notice">⚠ {notice}</div>}
       <div className="viewer-stage interactive" onContextMenu={(e) => e.preventDefault()}>
         <canvas
           ref={canvasRef}

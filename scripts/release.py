@@ -57,7 +57,7 @@ def release() -> None:
         encoding="utf-8",
     )
     print(f"Versão {__version__} pronta em {out}")
-    print("Envie para o servidor:  scp -i chave.key dist/update/* ubuntu@IP:/opt/sessiondesk/updates/")
+    print(r"Copie os 2 arquivos de dist\update para C:\ProgramData\SessionDesk-Servidor\updates no notebook.")
 
 
 if __name__ == "__main__":

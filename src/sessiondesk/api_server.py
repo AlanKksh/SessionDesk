@@ -1105,7 +1105,8 @@ def create_app() -> FastAPI:
                                     None, _record_recent, peer_id, host, port, conn_id, host_info
                                 )
                             await websocket.send_json(
-                                {"type": "perms", "control": bool(info.get("control")), "host": host_info}
+                                {"type": "perms", "control": bool(info.get("control")), "host": host_info,
+                                 "notice": str(info.get("notice", ""))}
                             )
                         elif msg_type == MsgType.DENIED:
                             info = json.loads(payload.decode("utf-8"))

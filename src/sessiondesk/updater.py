@@ -1,6 +1,8 @@
-"""Self-update from OUR relay server (free), with a signature check.
+"""Self-update with a signature check.
 
-* The relay serves updates/version.json + updates/SessionDesk.exe.
+* Source 1: the latest release of a PUBLIC GitHub repo (server_config.UPDATE_REPO)
+  holding version.json + SessionDesk.exe. Source 2 (fallback): our own server,
+  which serves updates/version.json + updates/SessionDesk.exe.
 * An update is installed ONLY if it is signed with the release key whose public
   half is built into this program (src/sessiondesk/release_key.py). A hacked
   server cannot push a fake version.
@@ -20,7 +22,18 @@ from typing import Callable, Optional
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from sessiondesk import __version__
+import urllib.request
+
+from sessiondesk import server_config
 from sessiondesk.relay_client import _connect, parse_relay, read_line, send_line
+
+GITHUB_API = os.environ.get("SESSIONDESK_UPDATE_API", "https://api.github.com")
+HTTP_HEADERS = {"User-Agent": "SessionDesk-Updater", "Accept": "application/vnd.github+json"}
+
+
+def _http_json(url: str, timeout: float = 10.0) -> dict:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=HTTP_HEADERS), timeout=timeout) as r:
+        return json.loads(r.read(1_000_000).decode("utf-8"))
 
 try:
     from sessiondesk.release_key import RELEASE_PUBLIC_KEY
@@ -66,9 +79,32 @@ class Updater:
         }
 
     def check(self) -> Optional[dict]:
+        info = self._check_github() if getattr(server_config, "UPDATE_REPO", "") else None
+        if info is None:
+            info = self._check_relay()
+        if info is None:
+            return None
+        self._info = info
+        self.latest = str(info.get("version", ""))
+        if not self.working:
+            self.status = "Nova versão disponível." if is_newer(self.latest) else "Você já tem a versão mais recente."
+        return info
+
+    def _check_github(self) -> Optional[dict]:
+        try:
+            rel = _http_json(f"{GITHUB_API}/repos/{server_config.UPDATE_REPO}/releases/latest")
+            assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets", [])}
+            if not (assets.get("version.json") and assets.get("SessionDesk.exe")):
+                return None
+            info = _http_json(assets["version.json"])
+            return {**info, "ok": True, "source": "github", "url": assets["SessionDesk.exe"]}
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def _check_relay(self) -> Optional[dict]:
         relay = parse_relay(self._relay_address())
         if not relay:
-            self.status = "Configure o servidor de passagem para receber atualizações."
+            self.status = "Nenhuma fonte de atualização configurada."
             return None
         try:
             s = _connect(relay, timeout=8.0)
@@ -82,13 +118,9 @@ class Updater:
             self.status = "Não foi possível consultar atualizações agora."
             return None
         if not info.get("ok"):
-            self.status = "Nenhuma atualização publicada no servidor."
+            self.status = "Nenhuma atualização publicada."
             return None
-        self._info = info
-        self.latest = str(info.get("version", ""))
-        if not self.working:
-            self.status = "Nova versão disponível." if is_newer(self.latest) else "Você já tem a versão mais recente."
-        return info
+        return {**info, "source": "relay"}
 
     # ------------------------------------------------------------- install
     def start_install(self) -> bool:
@@ -123,9 +155,28 @@ class Updater:
     def _download(self, info: dict) -> Path:
         version, sha, size, sig = info["version"], info["sha256"], int(info["size"]), info["signature"]
         _verify_signature(version, sha, sig)  # before downloading 30+ MB
-        relay = parse_relay(self._relay_address())
         target = Path(sys.executable).with_name("SessionDesk.new.exe")
         h = hashlib.sha256()
+        if info.get("source") == "github":
+            got = 0
+            req = urllib.request.Request(str(info["url"]), headers={"User-Agent": "SessionDesk-Updater"})
+            with urllib.request.urlopen(req, timeout=30) as r, open(target, "wb") as f:
+                while True:
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+                    if got > size:
+                        raise UpdateError("Arquivo maior que o esperado. Atualização cancelada.")
+                    f.write(chunk)
+                    h.update(chunk)
+                    self.progress = int(got * 100 / size)
+                    self.status = f"Baixando versão {version}... {self.progress}%"
+            if h.hexdigest() != sha:
+                target.unlink(missing_ok=True)
+                raise UpdateError("Arquivo baixado não confere com a assinatura. Atualização cancelada.")
+            return target
+        relay = parse_relay(self._relay_address())
         s = _connect(relay, timeout=15.0)
         try:
             send_line(s, {"role": "update_get"})
@@ -152,23 +203,26 @@ class Updater:
         return target
 
     # ---------------------------------------------------------- auto mode
-    def start_auto(self, first_delay: float = 60.0, every: float = 6 * 3600) -> None:
-        """Checks periodically and installs when no visitor is connected to this user."""
+    def start_auto(self, first_delay: float = 3.0, every: float = 3600, auto_after: float = 12 * 3600) -> None:
+        """Checks when the program opens and every hour; the home screen shows the
+        notice + "Atualizar" button. If nobody clicks it for 12 h (e.g. a PC nobody is
+        sitting at), installs by itself when no visitor is connected."""
 
         def loop() -> None:
             self._stop.wait(first_delay)
             last_check = 0.0
+            available_since = 0.0
             while not self._stop.is_set():
-                if time.time() - last_check > every or (self.latest and is_newer(self.latest)):
+                if time.time() - last_check > every:
                     last_check = time.time()
-                    info = self.check()
-                    if info and is_newer(str(info.get("version", ""))) and _can_self_install():
-                        while self._busy() and not self._stop.is_set():
-                            self.status = "Nova versão: será instalada quando ninguém estiver conectado."
-                            self._stop.wait(60)
-                        if not self._stop.is_set():
-                            self.start_install()
-                self._stop.wait(300)
+                    self.check()
+                if self.latest and is_newer(self.latest) and _can_self_install():
+                    available_since = available_since or time.time()
+                    if time.time() - available_since > auto_after and not self._busy() and not self.working:
+                        self.start_install()
+                else:
+                    available_since = 0.0
+                self._stop.wait(60)
 
         threading.Thread(target=loop, name="AutoUpdate", daemon=True).start()
 
@@ -213,7 +267,9 @@ def _swap_and_restart(new_exe: Path) -> None:
         os.replace(old, current)  # roll back
         raise
     # --after-update: the new copy waits for this process to exit before taking the ports.
-    subprocess.Popen([str(current), "--after-update", str(os.getpid())], close_fds=True)
+    from sessiondesk.paths import independent_env
+
+    subprocess.Popen([str(current), "--after-update", str(os.getpid())], close_fds=True, env=independent_env())
 
 
 def cleanup_after_update(args: list[str]) -> None:

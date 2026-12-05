@@ -67,10 +67,17 @@ scripts\build_server.ps1    # gera dist\SessionDesk-Servidor.exe
   `src/sessiondesk/server_config.py` antes de gerar. Assim ninguém precisa digitar o servidor.
 - **Levar os .exe para o notebook:** no GitHub, abra **Releases > Draft a new release** e anexe os
   dois arquivos da pasta `dist`. A pasta `dist` não vai para o repositório.
-- **Atualizações:** aumente `__version__` em `src/sessiondesk/__init__.py`, gere o exe e rode
-  `python scripts\release.py`. Depois copie `dist\update\*` para
-  `C:\ProgramData\SessionDesk-Servidor\updates` no notebook. Os programas mostram o botão
-  "Atualizar".
+- **Atualizações:** quem já tem o programa vê um aviso com o botão **"Atualizar"** quando você
+  publica uma versão nova. Ele confere ao abrir e a cada hora. Se ninguém clicar em 12 h, ele se
+  atualiza sozinho quando não houver visitantes. Para configurar, uma vez só:
+  1. Crie no GitHub um repositório **público** vazio, ex.: `sessiondesk-releases`. Ele guarda só os
+     `.exe`; o código continua no repositório privado.
+  2. Em `src/sessiondesk/server_config.py`, coloque `UPDATE_REPO = "seu-usuario/sessiondesk-releases"`.
+  3. Crie um token em <https://github.com/settings/personal-access-tokens/new>: só esse
+     repositório, permissão **Contents: Read and write**. Salve em `secrets\github_token.txt`.
+
+  Para publicar cada versão nova: aumente `__version__` em `src/sessiondesk/__init__.py` e rode
+  `scripts\publicar.ps1`. Ele gera, assina e envia o `.exe`.
 - **`secrets/`** guarda a chave que assina as atualizações. Ela nunca vai para o GitHub (está no
   `.gitignore`). Faça backup dela.
 - O servidor também roda em Linux: veja `relay/LEIA-ME.md`.

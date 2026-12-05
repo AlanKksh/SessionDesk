@@ -76,7 +76,9 @@ def _self_install_if_needed(args: list[str]) -> bool:
     save_config(cfg)
     import subprocess
 
-    subprocess.Popen([str(exe), *args], close_fds=True)
+    from sessiondesk.paths import independent_env
+
+    subprocess.Popen([str(exe), *args], close_fds=True, env=independent_env())
     return True
 
 

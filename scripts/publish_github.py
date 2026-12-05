@@ -71,18 +71,26 @@ def main() -> None:
             {
                 "tag_name": f"v{version}",
                 "name": f"SessionDesk {version}",
-                "body": "Baixe o SessionDesk.exe e dê dois cliques para instalar. "
-                "Quem já tem o programa vai ver o botão Atualizar.",
+                "body": "SessionDesk.exe: dê dois cliques em cada usuário do Windows para instalar. "
+                "Quem já tem o programa vê o aviso com o botão Atualizar.
+
+"
+                "SessionDesk-Servidor.exe: somente no notebook que hospeda, uma única vez.",
             }
         ).encode(),
     )
     upload = rel["upload_url"].split("{")[0]
-    for name, ctype in (("version.json", "application/json"), ("SessionDesk.exe", "application/octet-stream")):
-        data = (update / name).read_bytes()
+    files = [(update / "version.json", "application/json"), (update / "SessionDesk.exe", "application/octet-stream")]
+    server_exe = root / "dist" / "SessionDesk-Servidor.exe"
+    if server_exe.exists():  # handy download for the notebook; the updater ignores it
+        files.append((server_exe, "application/octet-stream"))
+    for path, ctype in files:
+        name = path.name
+        data = path.read_bytes()
         print(f"  enviando {name} ({len(data) // 1024} KB)...")
         call("POST", f"{upload}?name={name}", token, data, ctype)
     print(f"Pronto! {rel.get('html_url', '')}")
-    print("Os programas instalados vão mostrar o aviso com o botão Atualizar (em até 1 hora, ou ao abrir).")
+    print("Os programas instalados vão mostrar o aviso com o botão Atualizar (em até 10 minutos, ou ao abrir).")
 
 
 if __name__ == "__main__":

@@ -13,4 +13,4 @@ DEFAULT_FINGERPRINT = ""  # ex.: "3f1c...e9" (64 hex characters)
 # e.g. "seu-usuario/sessiondesk-releases". The program checks its latest release when
 # it opens and every hour, and shows the "Atualizar" button. Publish with
 # scripts/publicar.ps1. Every release must be signed with secrets/release_private.key.
-UPDATE_REPO = ""
+UPDATE_REPO = "AlanKksh/sessiondesk-releases"

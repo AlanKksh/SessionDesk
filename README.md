@@ -164,7 +164,7 @@ scripts\build_server.ps1    # gera dist\SessionDesk-Servidor.exe
 - **Levar os .exe para o notebook:** no GitHub, abra **Releases > Draft a new release** e anexe os
   dois arquivos da pasta `dist`. A pasta `dist` não vai para o repositório.
 - **Atualizações:** quem já tem o programa vê um aviso com o botão **"Atualizar"** quando você
-  publica uma versão nova. Ele confere ao abrir e a cada hora. Se ninguém clicar em 12 h, ele se
+  publica uma versão nova. Ele confere ao abrir e a cada 10 minutos, inclusive na tela de login. Se ninguém clicar em 12 h, ele se
   atualiza sozinho quando não houver visitantes. Para configurar, uma vez só:
   1. Crie no GitHub um repositório **público** vazio, ex.: `sessiondesk-releases`. Ele guarda só os
      `.exe`; o código continua no repositório privado.

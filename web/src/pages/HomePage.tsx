@@ -173,16 +173,39 @@ export default function HomePage() {
     refresh();
   };
 
+  // The update notice also shows before login, so an old version never blocks anyone.
+  const gateBanner = update?.available ? (
+    <div className="sd-update-banner sd-update-float">
+      Nova versão {update.latest} disponível.
+      <UpdateButton autoCheck={false} />
+    </div>
+  ) : null;
+
   // Order: account login (created by the admin) -> own password -> profile -> home.
   if (device && device.account && !device.account.loggedIn) {
-    return <LoginScreen device={device} onDone={refresh} />;
+    return (
+      <>
+        {gateBanner}
+        <LoginScreen device={device} onDone={refresh} />
+      </>
+    );
   }
   if (device?.account?.mustChange) {
-    return <ChangePasswordScreen device={device} onDone={refresh} />;
+    return (
+      <>
+        {gateBanner}
+        <ChangePasswordScreen device={device} onDone={refresh} />
+      </>
+    );
   }
   // First run in this Windows user: create the profile before anything else.
   if (device && !device.profileDone) {
-    return <ProfileSetup device={device} onDone={refresh} />;
+    return (
+      <>
+        {gateBanner}
+        <ProfileSetup device={device} onDone={refresh} />
+      </>
+    );
   }
 
   return (

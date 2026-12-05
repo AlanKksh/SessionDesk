@@ -10,7 +10,10 @@ export function LoginScreen({ device, onDone }: { device: DeviceInfo; onDone: ()
   const [user, setUser] = useState(acc?.user || "");
   const [password, setPassword] = useState("");
   const [server, setServer] = useState(acc?.server || device.relayServer || "");
-  const [showServer, setShowServer] = useState(!(acc?.server || device.relayServer));
+  // The address normally comes built into the program (server_config.DEFAULT_RELAY):
+  // the login asks only for user and password. This field is a one-time setup
+  // for a program built before the server address was known.
+  const [showServer, setShowServer] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -18,7 +21,10 @@ export function LoginScreen({ device, onDone }: { device: DeviceInfo; onDone: ()
     e.preventDefault();
     setError("");
     if (!user.trim() || !password) return setError("Informe usuário e senha.");
-    if (!server.trim()) return setError("Informe o endereço do servidor (peça ao administrador).");
+    if (!server.trim()) {
+      setShowServer(true);
+      return setError("Este programa ainda não conhece o servidor. Informe o endereço uma única vez.");
+    }
     setBusy(true);
     try {
       await api.login(user.trim(), password, server.trim());
@@ -55,15 +61,11 @@ export function LoginScreen({ device, onDone }: { device: DeviceInfo; onDone: ()
             autoComplete="current-password"
           />
         </div>
-        {showServer ? (
+        {showServer && (
           <div className="ad-form-row">
-            <label>Servidor</label>
-            <input className="ad-input" value={server} onChange={(e) => setServer(e.target.value)} placeholder="Ex.: 123.45.67.89:21116" />
+            <label>Endereço do servidor (só na primeira vez)</label>
+            <input className="ad-input" value={server} onChange={(e) => setServer(e.target.value)} placeholder="Ex.: 100.64.0.1:21116" />
           </div>
-        ) : (
-          <button type="button" className="sd-link sd-small" onClick={() => setShowServer(true)}>
-            Servidor: {server} (alterar)
-          </button>
         )}
         {error && <p className="sd-error">{error}</p>}
         <button type="submit" className="ad-btn" disabled={busy} style={{ marginTop: 14, width: "100%" }}>
@@ -72,6 +74,11 @@ export function LoginScreen({ device, onDone }: { device: DeviceInfo; onDone: ()
         <p className="sd-muted sd-small" style={{ marginTop: 12 }}>
           Esqueceu a senha? Peça ao administrador para redefinir. Ele não consegue ver a sua senha.
         </p>
+        {!showServer && (
+          <button type="button" className="sd-link sd-small sd-login-server" onClick={() => setShowServer(true)}>
+            Configurar servidor
+          </button>
+        )}
       </form>
     </div>
   );

@@ -1173,3 +1173,12 @@ body {
   font-size: 13px;
   border-bottom: 1px solid #8a5a00;
 }
+
+.sd-login-server {
+  display: block;
+  margin: 10px auto 0;
+  opacity: 0.55;
+}
+.sd-login-server:hover {
+  opacity: 1;
+}

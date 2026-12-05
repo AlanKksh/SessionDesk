@@ -36,7 +36,7 @@ log = logging.getLogger("relay")
 HELLO_MAX = 8192
 OPEN_TIMEOUT = 15.0
 PING_EVERY = 25.0
-TOKEN_DAYS = 30
+TOKEN_DAYS = 60  # login expires after this many days WITHOUT use (renewed on every use)
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -126,11 +126,15 @@ class Accounts:
 
     def user_of(self, token: str) -> Optional[str]:
         info = self.tokens.get(_sha(str(token))) if token else None
-        if not info or info["exp"] < time.time():
+        now = time.time()
+        if not info or info["exp"] < now:
             return None
         u = self.users.get(info["user"])
         if not u or u.get("disabled"):
             return None
+        if info["exp"] - now < (TOKEN_DAYS - 1) * 86400:
+            info["exp"] = now + TOKEN_DAYS * 86400  # sliding expiry, saved at most ~once a day
+            self.save()
         return info["user"]
 
     def revoke_user(self, user: str) -> None:

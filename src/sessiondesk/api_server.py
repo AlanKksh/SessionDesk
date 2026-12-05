@@ -506,20 +506,26 @@ async def lifespan(_app: FastAPI):
     _updater = Updater(lambda: _cfg.relay_server, lambda: _client_count > 0, exit_app)
     _updater.start_auto()
 
-    def refresh_account() -> None:
-        # Admin flag / forced password change may have been changed by the admin.
-        if not (_cfg.account_token and _cfg.relay_server):
-            return
-        try:
-            _store_login(relay_client.whoami(_cfg.relay_server, _cfg.account_token))
-        except ServerError as e:
-            if e.code == "auth":
-                _account_lost()
-        except (OSError, ValueError):
-            pass
+    stop_refresh = threading.Event()
 
-    threading.Thread(target=refresh_account, daemon=True).start()
+    def refresh_account() -> None:
+        # Every 6 h: picks up admin changes AND renews the login on the server
+        # (it expires only after 60 days without use), so a PC left on for months
+        # never needs someone to type the password again.
+        while not stop_refresh.is_set():
+            if _cfg.account_token and _cfg.relay_server:
+                try:
+                    _store_login(relay_client.whoami(_cfg.relay_server, _cfg.account_token))
+                except ServerError as e:
+                    if e.code == "auth":
+                        _account_lost()
+                except (OSError, ValueError):
+                    pass  # server off (notebook shut down): keep the login, try again later
+            stop_refresh.wait(6 * 3600)
+
+    threading.Thread(target=refresh_account, name="AccountRefresh", daemon=True).start()
     yield
+    stop_refresh.set()
     _updater.stop()
     if _host:
         _host.stop()

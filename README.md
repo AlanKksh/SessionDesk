@@ -14,29 +14,54 @@
 
 ## O que ele faz
 
-- 🖥️ **Um ID por usuário do Windows.** No mesmo notebook, o usuário 1 e o usuário 3 são acessados
-  de forma independente e simultânea; um não interfere no outro.
-- 🔐 **Seguro de ponta a ponta.** Tela, mouse e teclado vão criptografados (AES-256-GCM), e a senha
-  de acesso nunca trafega pela rede. Há bloqueio automático contra tentativas de adivinhar senhas.
-- 👤 **Contas controladas pelo administrador.** Só quem tem uma conta criada pelo dono consegue usar
-  o programa, mesmo sabendo o ID. No primeiro login, cada pessoa cria a própria senha.
-- 👀 **Visitantes com permissões fixas.** O dono vê quem está conectado (ID, nome, setor) e define
-  para cada pessoa: controle total, só olhar ou bloqueado. As permissões valem também nas próximas
-  conexões.
-- 👥 **Mais de uma pessoa na mesma sessão**, para mostrar algo a alguém ao vivo.
-- ⚡ **Leve.** Envia só as partes da tela que mudaram, com a tela inteira e o controle livre.
-- 🔄 **Atualização com um clique.** Aparece o aviso com o botão "Atualizar"; só versões assinadas
-  pelo dono são aceitas.
-- 💾 **Nada se perde.** ID, senha, perfil e permissões sobrevivem a reinícios, desligamentos e
-  quedas de energia. O ID só muda com a senha de troca definida pelo administrador.
-- 🎨 Interface no estilo do AnyDesk (React), com PCs salvos, favoritos, recentes e perfis.
+### Um ID por usuário do Windows
+
+No mesmo notebook, cada usuário é acessado de forma independente e simultânea; um não interfere no
+outro.
+
+### Segurança de ponta a ponta
+
+Tela, mouse e teclado trafegam criptografados (AES-256-GCM) e a senha de acesso nunca passa pela
+rede. Tentativas repetidas de adivinhar senhas são bloqueadas automaticamente.
+
+### Contas controladas pelo administrador
+
+Só quem tem uma conta criada pelo administrador consegue usar o programa, mesmo sabendo o ID. No
+primeiro login, cada pessoa cria a própria senha, que nem o administrador conhece.
+
+### Permissões por visitante
+
+O dono da sessão vê quem está conectado (ID, nome e setor) e define para cada pessoa: controle
+total, somente visualização ou bloqueio. As permissões continuam valendo nas próximas conexões.
+
+### Mais de uma pessoa na mesma sessão
+
+Várias pessoas podem acompanhar a mesma tela ao mesmo tempo, cada uma com a sua permissão.
+
+### Leve
+
+Envia só as partes da tela que mudaram, mantendo a tela inteira disponível e o controle livre.
+
+### Atualização com um clique
+
+Quando há uma versão nova, aparece um aviso com o botão "Atualizar". Só são aceitas versões
+assinadas digitalmente pelo administrador.
+
+### Configurações preservadas
+
+ID, senha, perfil e permissões sobrevivem a reinícios, desligamentos e quedas de energia. O ID só
+muda com a senha de troca definida pelo administrador.
+
+### Interface simples
+
+Visual inspirado no AnyDesk, com PCs salvos, favoritos, sessões recentes e perfis.
 
 ## Como funciona
 
 ```text
  PC do trabalho ──┐                                   ┌── Usuário 1 do notebook
                   ├──►  SessionDesk-Servidor  ◄───────┤
- PC de um amigo ──┘     (no notebook, via Tailscale)  └── Usuário 3 do notebook
+ Outro PC ────────┘     (no notebook, via Tailscale)  └── Usuário 3 do notebook
 ```
 
 - `SessionDesk.exe`: o programa. Cada pessoa instala no próprio usuário do Windows; ele acessa e
@@ -66,7 +91,7 @@
 
 O servidor e o Tailscale ligam sozinhos junto com o Windows. O servidor é religado se parar.
 
-## Cada pessoa que vai usar (amigos, outros PCs)
+## Cada pessoa que vai usar
 
 1. Você cria o usuário na aba **Usuários** do SessionDesk (a senha padrão sugerida é `nome123456`).
 2. Você dá acesso ao notebook pelo Tailscale. Até 6 pessoas: convide para a sua rede. Mais que

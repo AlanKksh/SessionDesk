@@ -1,13 +1,50 @@
-# SessionDesk
+<p align="center">
+  <img src="assets/icon.png" width="96" alt="SessionDesk">
+</p>
 
-Acesso remoto parecido com o AnyDesk. Cada usuário do Windows tem o próprio ID, porta e senha, e
-várias pessoas podem controlar usuários diferentes do mesmo PC ao mesmo tempo. Sem limite de tempo
-e sem custo mensal.
+<h1 align="center">SessionDesk</h1>
 
-- `SessionDesk.exe`: o programa. Cada pessoa instala no próprio usuário do Windows.
-- `SessionDesk-Servidor.exe`: o servidor (contas + ponto de encontro). Fica **só no notebook**.
-- A rede entre os PCs é o **Tailscale**: grátis para uso pessoal, sem cartão, funciona atrás de
-  CGNAT. O servidor só aceita conexões vindas dessa rede.
+<p align="center">
+  <b>Acesso remoto por usuário do Windows.</b> Cada sessão tem o próprio ID, senha e permissões.<br>
+  Várias pessoas trabalhando no mesmo PC ao mesmo tempo, cada uma no seu usuário, sem limite de horas
+  e sem custo mensal.
+</p>
+
+---
+
+## O que ele faz
+
+- 🖥️ **Um ID por usuário do Windows.** No mesmo notebook, o usuário 1 e o usuário 3 são acessados
+  de forma independente e simultânea; um não interfere no outro.
+- 🔐 **Seguro de ponta a ponta.** Tela, mouse e teclado vão criptografados (AES-256-GCM), e a senha
+  de acesso nunca trafega pela rede. Há bloqueio automático contra tentativas de adivinhar senhas.
+- 👤 **Contas controladas pelo administrador.** Só quem tem uma conta criada pelo dono consegue usar
+  o programa, mesmo sabendo o ID. No primeiro login, cada pessoa cria a própria senha.
+- 👀 **Visitantes com permissões fixas.** O dono vê quem está conectado (ID, nome, setor) e define
+  para cada pessoa: controle total, só olhar ou bloqueado. As permissões valem também nas próximas
+  conexões.
+- 👥 **Mais de uma pessoa na mesma sessão**, para mostrar algo a alguém ao vivo.
+- ⚡ **Leve.** Envia só as partes da tela que mudaram, com a tela inteira e o controle livre.
+- 🔄 **Atualização com um clique.** Aparece o aviso com o botão "Atualizar"; só versões assinadas
+  pelo dono são aceitas.
+- 💾 **Nada se perde.** ID, senha, perfil e permissões sobrevivem a reinícios, desligamentos e
+  quedas de energia. O ID só muda com a senha de troca definida pelo administrador.
+- 🎨 Interface no estilo do AnyDesk (React), com PCs salvos, favoritos, recentes e perfis.
+
+## Como funciona
+
+```text
+ PC do trabalho ──┐                                   ┌── Usuário 1 do notebook
+                  ├──►  SessionDesk-Servidor  ◄───────┤
+ PC de um amigo ──┘     (no notebook, via Tailscale)  └── Usuário 3 do notebook
+```
+
+- `SessionDesk.exe`: o programa. Cada pessoa instala no próprio usuário do Windows; ele acessa e
+  também pode ser acessado.
+- `SessionDesk-Servidor.exe`: o servidor de contas e o ponto de encontro entre os PCs. Fica **só
+  no notebook** e liga junto com o Windows.
+- A rede entre os PCs é o **Tailscale**: grátis para uso pessoal, sem cartão, e funciona atrás de
+  CGNAT. O servidor só aceita conexões vindas dessa rede, e não enxerga o conteúdo das sessões.
 
 ## Instalar no notebook (uma vez)
 
@@ -53,6 +90,22 @@ não for definida, ninguém consegue trocar o ID.
 - **A suspensão na tomada é desativada** pelo instalador do servidor. Na bateria, o Windows ainda
   pode suspender o notebook.
 
+## Fluxo de desenvolvimento
+
+| Branch | Para quê |
+|---|---|
+| `main` | Versão principal: é a que se instala. Só recebe o que já passou pelos testes. |
+| `homolog` | QA: testes intermediários antes de ir para a `main`. |
+| `development` | Desenvolvimento: onde as mudanças são testadas de verdade primeiro. |
+
+Cada mudança nasce numa branch própria, criada a partir da `development`
+(ex.: `feature/area-de-transferencia`). Ela é mesclada na `development`, depois na `homolog` e, com
+tudo testado, na `main`.
+
+```text
+feature/...  ──►  development  ──►  homolog  ──►  main
+```
+
 ## Para o desenvolvedor
 
 Requisitos: Python 3.12 e Node 20 ou mais novo.
@@ -81,3 +134,14 @@ scripts\build_server.ps1    # gera dist\SessionDesk-Servidor.exe
 - **`secrets/`** guarda a chave que assina as atualizações. Ela nunca vai para o GitHub (está no
   `.gitignore`). Faça backup dela.
 - O servidor também roda em Linux: veja `relay/LEIA-ME.md`.
+
+### Estrutura
+
+```text
+run.py                    ponto de entrada do programa
+src/sessiondesk/          programa: captura de tela, criptografia, conexão, API local, atualização
+web/                      interface (React + Vite)
+relay/                    servidor de contas e ponto de encontro (+ versão para Windows)
+scripts/                  gerar os .exe, assinar e publicar versões
+assets/                   ícone
+```

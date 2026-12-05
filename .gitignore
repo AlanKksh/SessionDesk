@@ -35,3 +35,5 @@ venv/
 Thumbs.db
 desktop.ini
 *.log
+relay/*.bak
+*.tmp

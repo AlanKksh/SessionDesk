@@ -41,18 +41,33 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 
 
 # ============================================================ storage helpers
-def _load(path: str) -> dict:
+def _read(path: str):
     try:
         with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
     except (OSError, ValueError):
-        return {}
+        return None
+
+
+def _load(path: str) -> dict:
+    data = _read(path)
+    if data is None:
+        data = _read(path + ".bak")  # damaged by a power cut: last good copy
+    return data or {}
 
 
 def _save(path: str, data: dict) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    if _read(path) is not None:
+        try:
+            os.replace(path, path + ".bak")
+        except OSError:
+            pass
     os.replace(tmp, path)
     try:
         os.chmod(path, 0o600)

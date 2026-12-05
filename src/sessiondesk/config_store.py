@@ -1,5 +1,7 @@
 import base64
 import json
+import os
+import threading
 import hashlib
 import secrets
 import uuid
@@ -67,6 +69,7 @@ class AppConfig:
     unattended_access: bool = True
     autostart: bool = False
     machine_key: str = ""
+    peer_id: str = ""  # fixed once created: survives restarts, port changes and user renames
     ui_port: int = 0
     ui_token: str = ""
     relay_server: str = ""
@@ -111,6 +114,11 @@ class AppConfig:
             self.operator_name = self.display_name
 
     def connection_id(self) -> str:
+        if self.peer_id:
+            return self.peer_id
+        return self._derive_id()
+
+    def _derive_id(self) -> str:
         import getpass
 
         user = getpass.getuser()
@@ -134,6 +142,7 @@ class AppConfig:
     def regenerate_identity(self) -> None:
         self.machine_key = str(uuid.uuid4())
         self.relay_key = secrets.token_urlsafe(32)
+        self.peer_id = self._derive_id()
 
 
 def append_visitor(cfg: AppConfig, record: VisitorRecord, max_items: int = 80) -> None:
@@ -175,11 +184,11 @@ def _conn_from_dict(d: dict) -> SavedConnection:
 
 def load_config() -> AppConfig:
     path = config_path()
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        data = {}
+    data = _read_json(path)
+    if data is None:
+        # Main file missing or damaged (e.g. power cut while saving): use the last good copy,
+        # so the ID, password, profile and visitor permissions are never lost.
+        data = _read_json(str(path) + ".bak") or {}
     visitors = [
         VisitorRecord(
             client_name=v.get("client_name", ""),
@@ -249,6 +258,9 @@ def load_config() -> AppConfig:
 
     before = snapshot()
     cfg.ensure_defaults()
+    if not cfg.peer_id:
+        cfg.peer_id = cfg.connection_id()  # existing installs keep the same ID they already had
+        changed = True
     if changed or before != snapshot():
         # Persist generated identity/password so ID and password survive restarts.
         save_config(cfg)
@@ -260,9 +272,34 @@ def save_config(cfg: AppConfig) -> None:
         c.ensure_id()
     data = asdict(cfg)
     data["saved_connections"] = [asdict(c) for c in cfg.saved_connections]
-    path = config_path()
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    path = str(config_path())
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    with _save_lock:
+        # Never write over the only copy: write a temp file, flush it to disk, then swap.
+        # A power cut leaves either the old or the new file, never a half-written one.
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if _read_json(path) is not None:
+            try:
+                os.replace(path, path + ".bak")  # last good copy
+            except OSError:
+                pass
+        os.replace(tmp, path)
+
+
+_save_lock = threading.Lock()
+
+
+def _read_json(path) -> Optional[dict]:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def format_id_display(nine: str) -> str:

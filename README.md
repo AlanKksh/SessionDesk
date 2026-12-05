@@ -59,9 +59,9 @@ Visual inspirado no AnyDesk, com PCs salvos, favoritos, sessões recentes e perf
 ## Como funciona
 
 ```text
- PC do trabalho ──┐                                   ┌── Usuário 1 do notebook
+ PC da pessoa 1 ──┐                                   ┌── Usuário 1 do notebook
                   ├──►  SessionDesk-Servidor  ◄───────┤
- Outro PC ────────┘     (no notebook, via Tailscale)  └── Usuário 3 do notebook
+ PC da pessoa 2 ──┘     (no notebook, via Tailscale)  └── Usuário 2 do notebook
 ```
 
 - `SessionDesk.exe`: o programa. Cada pessoa instala no próprio usuário do Windows; ele acessa e

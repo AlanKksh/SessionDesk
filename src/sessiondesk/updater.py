@@ -203,8 +203,8 @@ class Updater:
         return target
 
     # ---------------------------------------------------------- auto mode
-    def start_auto(self, first_delay: float = 3.0, every: float = 3600, auto_after: float = 12 * 3600) -> None:
-        """Checks when the program opens and every hour; the home screen shows the
+    def start_auto(self, first_delay: float = 3.0, every: float = 600, auto_after: float = 12 * 3600) -> None:
+        """Checks when the program opens and every 10 min; the screen shows the
         notice + "Atualizar" button. If nobody clicks it for 12 h (e.g. a PC nobody is
         sitting at), installs by itself when no visitor is connected."""
 

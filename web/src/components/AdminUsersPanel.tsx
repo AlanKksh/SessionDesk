@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ServerUser } from "../api/client";
 import { ConfirmDialog, InputDialog } from "./PcDialogs";
 
-/** Default password suggested for new users and resets: "<usuario>123456". */
-const defaultPassword = (user: string) => `${user.toLowerCase().replace(/\s+/g, "")}123456`;
+/** Same default password for everyone (new users and resets); each person changes it at first login. */
+export const DEFAULT_PASSWORD = "Inicial123456";
+const defaultPassword = (_user: string) => DEFAULT_PASSWORD;
 
 function when(iso: string) {
   if (!iso) return "nunca";
@@ -150,7 +151,7 @@ export default function AdminUsersPanel({ me }: { me: string }) {
                 <b>{u.name}</b>
                 <div className="sd-muted sd-small">
                   {u.user}
-                  {u.admin && <span className="sd-badge">admin</span>}
+                  {u.master ? <span className="sd-badge">mestre</span> : u.admin && <span className="sd-badge">admin</span>}
                   {u.user === me && <span className="sd-badge">você</span>}
                 </div>
               </td>
@@ -167,13 +168,19 @@ export default function AdminUsersPanel({ me }: { me: string }) {
               <td className="sd-small">{when(u.lastLogin)}</td>
               <td className="sd-admin-actions">
                 <div>
-                <button type="button" className="ad-btn small" onClick={() => setDialog({ kind: "reset", u })}>
-                  Redefinir senha
-                </button>
-                <button type="button" className="ad-btn small secondary" onClick={() => setDialog({ kind: "rename", u })}>
-                  Renomear
-                </button>
-                {u.user !== me && (
+                {(!u.master || u.user === me) && (
+                  <>
+                    {!u.master && (
+                      <button type="button" className="ad-btn small" onClick={() => setDialog({ kind: "reset", u })}>
+                        Redefinir senha
+                      </button>
+                    )}
+                    <button type="button" className="ad-btn small secondary" onClick={() => setDialog({ kind: "rename", u })}>
+                      Renomear
+                    </button>
+                  </>
+                )}
+                {u.user !== me && !u.master && (
                   <>
                     <button
                       type="button"

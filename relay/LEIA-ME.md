@@ -72,7 +72,7 @@ memoriza o primeiro servidor que responder.
 
 ## 6. Dia a dia (pela aba "Usuários" do programa, entrando com a conta mestre)
 
-- **Criar usuário**: informe o usuário (ex.: `maria`). A senha padrão é sugerida como `maria123456`.
+- **Criar usuário**: informe o usuário (ex.: `maria`). A senha padrão de todos é `Inicial123456`; no primeiro login a pessoa cria a dela. A conta mestre é protegida: ninguém consegue redefinir, desativar, excluir ou rebaixar.
   Passe usuário e senha padrão para a pessoa.
 - **No primeiro login**, a pessoa é obrigada a criar a senha dela. Até fazer isso, ela não fica
   acessível nem consegue acessar ninguém.

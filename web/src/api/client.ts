@@ -37,6 +37,7 @@ export type ServerUser = {
   user: string;
   name: string;
   admin: boolean;
+  master?: boolean;
   disabled: boolean;
   mustChange: boolean;
   created: string;

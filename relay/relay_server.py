@@ -351,6 +351,7 @@ class Relay:
                             "user": k,
                             "name": v["name"],
                             "admin": v.get("admin", False),
+                            "master": v.get("master", False),
                             "disabled": v.get("disabled", False),
                             "mustChange": v.get("must_change", False),
                             "created": v.get("created", ""),
@@ -376,6 +377,10 @@ class Relay:
             if target not in self.acc.users:
                 return {"ok": False, "error": "Usuário não encontrado."}
             t = self.acc.users[target]
+            if t.get("master") and (
+                action in ("reset", "disable", "delete", "set_admin") or (action == "rename" and target != user)
+            ):
+                return {"ok": False, "error": "A conta mestre é protegida e não pode ser alterada."}
             if action == "reset":
                 pw = str(hello.get("password", ""))
                 if len(pw) < 6:
@@ -690,6 +695,7 @@ def add_admin(args) -> None:
     else:
         acc.create(user, name, pw, admin=True)
     acc.users[user]["must_change"] = False  # the master chose it right now
+    acc.users[user]["master"] = True  # protected: no other admin can reset/disable/delete it
     acc.save()
     print(f"Conta mestre '{user}' {'atualizada' if exists else 'criada'}.")
     if os.name != "nt":

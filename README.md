@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AlanKksh/SessionDesk/releases/latest"><b>Baixar a versão mais recente</b></a>
+  <a href="https://github.com/AlanKksh/sessiondesk-releases/releases/latest"><b>Baixar a versão mais recente</b></a>
   &nbsp;·&nbsp;
   <a href="#baixar-e-instalar">Como instalar</a>
 </p>
@@ -22,8 +22,8 @@
 
 | O que baixar | Link | Onde instalar |
 |---|---|---|
-| **SessionDesk.exe** | [Última versão](https://github.com/AlanKksh/SessionDesk/releases/latest) | Em cada usuário do Windows que vai acessar ou ser acessado |
-| **SessionDesk-Servidor.exe** | [Última versão](https://github.com/AlanKksh/SessionDesk/releases/latest) | Somente no notebook que hospeda, uma única vez |
+| **SessionDesk.exe** | [Última versão](https://github.com/AlanKksh/sessiondesk-releases/releases/latest) | Em cada usuário do Windows que vai acessar ou ser acessado |
+| **SessionDesk-Servidor.exe** | [Última versão](https://github.com/AlanKksh/sessiondesk-releases/releases/latest) | Somente no notebook que hospeda, uma única vez |
 | **Tailscale** | [tailscale.com/download/windows](https://tailscale.com/download/windows) | Em todos os PCs (notebook e PCs de quem vai acessar) |
 
 Não é preciso baixar o código nem instalar Python ou VS Code: os dois `.exe` já contêm tudo.

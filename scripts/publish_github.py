@@ -72,9 +72,7 @@ def main() -> None:
                 "tag_name": f"v{version}",
                 "name": f"SessionDesk {version}",
                 "body": "SessionDesk.exe: dê dois cliques em cada usuário do Windows para instalar. "
-                "Quem já tem o programa vê o aviso com o botão Atualizar.
-
-"
+                "Quem já tem o programa vê o aviso com o botão Atualizar.\n\n"
                 "SessionDesk-Servidor.exe: somente no notebook que hospeda, uma única vez.",
             }
         ).encode(),

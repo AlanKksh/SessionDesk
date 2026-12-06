@@ -105,6 +105,25 @@ def _write_uninstall_entry(exe: Path) -> None:
         winreg.SetValueEx(k, "NoRepair", 0, winreg.REG_DWORD, 1)
 
 
+def _close_running(*exes: Path) -> None:
+    """Ends this Windows user's processes of the replaced old version. Windows keeps
+    reporting a renamed exe under its original path, so both paths are checked.
+    The installer itself runs from elsewhere (e.g. Downloads) and is never matched."""
+    paths = ",".join(_ps_quote(str(e)) for e in exes)
+    script = (
+        f"$p=@({paths}); Get-Process -ErrorAction SilentlyContinue | "
+        "Where-Object { $p -contains $_.Path } | Stop-Process -Force"
+    )
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            creationflags=_NO_WINDOW,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def install() -> Path:
     """Copy this exe to the user's install dir (overwriting = update) and create icons."""
     target = installed_exe()
@@ -117,7 +136,17 @@ def install() -> Path:
         if _sha256(tmp) != _sha256(src):
             tmp.unlink(missing_ok=True)
             raise OSError("cópia corrompida — feche outros programas e tente de novo")
-        os.replace(tmp, target)
+        try:
+            os.replace(tmp, target)
+        except PermissionError:
+            # The old version is open (its exe is locked). Windows still lets us
+            # rename a running exe: move it aside, put the new one in place and
+            # close the old copy, so a double-click always updates.
+            old = target.with_name(f"{APP_NAME}.old.exe")
+            old.unlink(missing_ok=True)
+            os.replace(target, old)
+            os.replace(tmp, target)
+            _close_running(target, old)
     for lnk in shortcut_paths():
         try:
             _create_shortcut(lnk, target, target)

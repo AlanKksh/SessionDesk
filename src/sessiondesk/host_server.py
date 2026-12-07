@@ -184,7 +184,7 @@ class HostServer:
         self._clip: Optional[ClipboardSync] = None
         self._clip_lock = threading.Lock()
         # Sound of this PC, captured only while some viewer has it switched on.
-        self._audio = LoopbackAudio(self._audio_send)
+        self._audio = LoopbackAudio(self._audio_send, self._audio_status)
         # owner's profile, shown to visitors (name, session name, role)
         self.profile_info: dict = {}
         self.session_issue = ""  # "" | "disconnected" | "unavailable"
@@ -388,6 +388,20 @@ class HostServer:
             except OSError:
                 pass
 
+    def _audio_status(self, peer: Optional[_Peer] = None) -> None:
+        """Which speaker is captured, or why there is no sound (shown on the sound button)."""
+        payload = json.dumps({"status": self._audio.status()}, ensure_ascii=False).encode("utf-8")
+        if peer is not None:
+            peers = [peer]
+        else:
+            with self._peers_lock:
+                peers = [p for p in self._peers if p.audio]
+        for p in peers:
+            try:
+                p.chan.send(MsgType.AUDIO_CTRL, payload)
+            except OSError:
+                pass
+
     def _audio_update(self) -> None:
         with self._peers_lock:
             wanted = any(p.audio for p in self._peers)
@@ -523,6 +537,9 @@ class HostServer:
                     except (ValueError, AttributeError):
                         continue
                     self._audio_update()
+                    if peer.audio:
+                        # current state now; later changes come through _audio_status
+                        threading.Timer(1.5, self._audio_status, args=(peer,)).start()
                 elif msg_type == MsgType.CLIPBOARD:
                     if not peer.control:
                         continue  # view only: no access to this PC's clipboard

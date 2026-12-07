@@ -6,8 +6,8 @@ server (fingerprint printed by `python3 relay_server.py --fingerprint`).
 Leave empty to let each person type the address (the first server contacted is
 then remembered and pinned).
 """
-DEFAULT_RELAY = ""  # ex.: "123.45.67.89:21116"
-DEFAULT_FINGERPRINT = ""  # ex.: "3f1c...e9" (64 hex characters)
+DEFAULT_RELAY = "100.126.127.3:21116"  # notebook (Tailscale)
+DEFAULT_FINGERPRINT = "3f97da009d2b427a4588b3571442b119a5b7f36938e45dcdbf5955723761dd29"
 
 # PUBLIC GitHub repository that holds ONLY the released .exe files (not the code),
 # e.g. "seu-usuario/sessiondesk-releases". The program checks its latest release when

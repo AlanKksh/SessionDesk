@@ -682,10 +682,15 @@ def add_admin(args) -> None:
     else:
         name = os.environ.get("SESSIONDESK_ADMIN_NAME") or input("Seu nome: ").strip() or user
     while True:
-        pw = os.environ.get("SESSIONDESK_ADMIN_PASSWORD") or getpass.getpass("Senha da conta mestre (mín. 8): ")
-        if len(pw) >= 8:
-            break
-        print("Muito curta.")
+        env_pw = os.environ.get("SESSIONDESK_ADMIN_PASSWORD")
+        pw = env_pw or getpass.getpass("Senha da conta mestre (mín. 8, não aparece ao digitar): ")
+        if len(pw) < 8:
+            print("Muito curta.")
+            continue
+        if not env_pw and getpass.getpass("Repita a senha: ") != pw:
+            print("As duas senhas não são iguais. Tente de novo.")
+            continue
+        break
     if exists:
         u = acc.users[user]
         u["pw"] = hash_password(pw)

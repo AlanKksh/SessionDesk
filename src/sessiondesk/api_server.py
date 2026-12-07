@@ -1175,6 +1175,12 @@ def create_app() -> FastAPI:
                             await websocket.send_bytes(b"\x01" + payload)
                         elif msg_type == MsgType.AUDIO:
                             await websocket.send_bytes(b"\x02" + payload)
+                        elif msg_type == MsgType.AUDIO_CTRL:
+                            st = json.loads(payload.decode("utf-8")).get("status") or {}
+                            await websocket.send_json(
+                                {"type": "audioStatus", "device": str(st.get("device") or ""),
+                                 "error": str(st.get("error") or "")}
+                            )
                         elif msg_type == MsgType.SCREEN_INFO:
                             w, h, fw, fh = struct.unpack(">IIII", payload)
                             agent_s.on_screen_info(w, h, fw, fh)

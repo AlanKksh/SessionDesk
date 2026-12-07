@@ -1254,6 +1254,18 @@ body {
   background: #2f2f2f;
   color: #fff;
 }
+.viewer-audio.hearing {
+  border-color: #3f8f5a;
+}
+.viewer-audio.hearing .viewer-audio-btn {
+  color: #6fdc8c;
+}
+.viewer-audio.problem {
+  border-color: #b5832b;
+}
+.viewer-audio.problem .viewer-audio-btn {
+  color: #f0b44a;
+}
 .viewer-audio-btn.muted {
   color: #e05555;
 }

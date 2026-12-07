@@ -1119,6 +1119,9 @@ def create_app() -> FastAPI:
                     try:
                         raw = await websocket.receive_text()
                         data = json.loads(raw)
+                        if data.get("type") == "audio":
+                            chan.send(MsgType.AUDIO_CTRL, json.dumps({"on": bool(data.get("on"))}).encode())
+                            continue
                         if data.get("type") == "active":
                             agent_s.active = bool(data.get("active"))
                             continue
@@ -1169,7 +1172,9 @@ def create_app() -> FastAPI:
                         if msg_type == MsgType.TILES:
                             # Changed squares only, raw bytes to the screen (no base64).
                             agent_s.on_tiles(payload)
-                            await websocket.send_bytes(payload)
+                            await websocket.send_bytes(b"\x01" + payload)
+                        elif msg_type == MsgType.AUDIO:
+                            await websocket.send_bytes(b"\x02" + payload)
                         elif msg_type == MsgType.SCREEN_INFO:
                             w, h, fw, fh = struct.unpack(">IIII", payload)
                             agent_s.on_screen_info(w, h, fw, fh)

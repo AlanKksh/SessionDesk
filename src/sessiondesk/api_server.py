@@ -29,7 +29,7 @@ from sessiondesk.config_store import (
     save_config,
 )
 from sessiondesk.host_server import ConnectedClient, HostServer
-from sessiondesk import agent_channel
+from sessiondesk import agent_channel, sysservice
 from sessiondesk.clipboard import ClipboardSync
 from sessiondesk.protocol import MsgType
 from sessiondesk.secure_channel import AuthError, client_handshake
@@ -246,6 +246,7 @@ def _restart_host() -> None:
             listen=_cfg.allow_direct,
         )
         _host.profile_info = _profile_info()
+        _host.use_agent = _cfg.admin_access
         _host.on_peer_version = lambda v: _updater.nudge() if (_updater and is_newer(v)) else None
         _host.start()
         if _cfg.relay_server.strip():
@@ -374,6 +375,7 @@ def _device_payload() -> dict[str, Any]:
         "port": _cfg.listen_port,
         "allowIncoming": _cfg.allow_incoming,
         "allowDirect": _cfg.allow_direct,
+        "adminAccess": _cfg.admin_access,
         "agent": {
             "enabled": _agent_pipe.enabled,
             "pipe": agent_channel.pipe_name(),
@@ -410,6 +412,7 @@ class ConfigUpdate(BaseModel):
     defaultControl: Optional[bool] = None
     allowDirect: Optional[bool] = None
     agentEnabled: Optional[bool] = None
+    adminAccess: Optional[bool] = None
     regenerateId: bool = False
 
 
@@ -616,6 +619,29 @@ def create_app() -> FastAPI:
     def get_device() -> dict[str, Any]:
         return _device_payload()
 
+    @app.get("/api/admin-access")
+    def admin_access_status() -> dict[str, Any]:
+        st = sysservice.status()
+        return {
+            **st,
+            "enabled": _cfg.admin_access,
+            "active": bool(_host and _host.agent_active),
+            "canInstall": bool(getattr(sys, "frozen", False)),
+        }
+
+    @app.post("/api/admin-access/install")
+    def admin_access_install() -> dict[str, Any]:
+        # Windows asks for an administrator's password (UAC) on this PC's screen.
+        if not sysservice.run_elevated("--install-service"):
+            raise HTTPException(400, "A instalação foi cancelada ou não é possível neste modo.")
+        return {"status": "ok"}
+
+    @app.post("/api/admin-access/uninstall")
+    def admin_access_uninstall() -> dict[str, Any]:
+        if not sysservice.run_elevated("--uninstall-service"):
+            raise HTTPException(400, "A remoção foi cancelada.")
+        return {"status": "ok"}
+
     @app.get("/api/config")
     def get_config() -> dict[str, Any]:
         return {
@@ -652,6 +678,10 @@ def create_app() -> FastAPI:
             _cfg.default_control = body.defaultControl
         if body.allowDirect is not None:
             _cfg.allow_direct = body.allowDirect
+        if body.adminAccess is not None:
+            _cfg.admin_access = body.adminAccess
+            if _host:
+                _host.use_agent = body.adminAccess
         if body.agentEnabled is not None:
             _cfg.agent_enabled = body.agentEnabled
             _agent_pipe.set_enabled(body.agentEnabled)

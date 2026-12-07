@@ -176,6 +176,15 @@ class HostServer:
         self._peers: list[_Peer] = []
         self._peers_lock = threading.Lock()
         self._capturer = ScreenCapturer()
+        # Administrator access: when the owner allows it and the SessionDesk service is
+        # installed, the SYSTEM agent of this session captures and injects (admin
+        # windows, UAC, lock screen). Otherwise this process does it, as before.
+        self.use_agent = False
+        self._agent = None
+        self._agent_retry = 0.0
+        self.agent_active = False
+        w0, h0 = self._capturer.primary_size()
+        self._native = (w0, h0, self._capturer.left, self._capturer.top)
         # Set by every mouse/keyboard event: capture right away instead of waiting
         # for the next scheduled frame, so the result of an action shows sooner.
         self._kick = threading.Event()
@@ -555,9 +564,8 @@ class HostServer:
                 elif msg_type == MsgType.INPUT:
                     if not peer.control:
                         continue  # view only: the owner blocked mouse/keyboard
-                    w, h = self._capturer.primary_size()
                     try:
-                        apply_input_payload(payload, w, h, self._capturer.left, self._capturer.top)
+                        self._inject(payload)
                         self._kick.set()
                     except Exception:
                         # e.g. SendInput blocked by a UAC prompt or lock screen:
@@ -584,8 +592,49 @@ class HostServer:
 
     # ------------------------------------------------------------ streaming
     def _screen_info(self) -> bytes:
-        w, h = self._capturer.primary_size()
+        w, h = self._native[0], self._native[1]
         return struct.pack(">IIII", w, h, self._frame_w, self._frame_h)
+
+    # ------------------------------------------------------------ SYSTEM agent
+    def _agent_ready(self):
+        if not self.use_agent:
+            if self._agent is not None:
+                self._agent_drop()
+            return None
+        if self._agent is not None and self._agent.connected:
+            return self._agent
+        if time.time() < self._agent_retry:
+            return None
+        self._agent_retry = time.time() + 5.0
+        try:
+            from sessiondesk.sysagent import AgentClient
+
+            agent = AgentClient()
+            if agent.connect():
+                self._agent = agent
+                self.agent_active = True
+                return agent
+        except Exception:
+            pass
+        return None
+
+    def _agent_drop(self) -> None:
+        agent, self._agent = self._agent, None
+        self.agent_active = False
+        self._agent_retry = time.time() + 5.0
+        if agent is not None:
+            agent.close()
+
+    def _inject(self, payload: bytes) -> None:
+        agent = self._agent
+        if agent is not None and agent.connected:
+            try:
+                agent.send_input(payload, *self._native)
+                return
+            except (ConnectionError, OSError):
+                self._agent_drop()
+        w, h, left, top = self._native
+        apply_input_payload(payload, w, h, left, top)
 
     def _peer_sender(self, peer: _Peer) -> None:
         try:
@@ -657,25 +706,45 @@ class HostServer:
                     elif self.session_issue == "disconnected":
                         self._set_session_issue("")
                 try:
-                    if self._capturer.needs_scaling():  # very wide desktops: picture first
+                    agent = self._agent_ready()
+                    encoded = None
+                    if agent is not None:
+                        # The SYSTEM agent captures (also lock screen / UAC) and sends
+                        # only the changed squares, already compressed.
+                        try:
+                            nw, nh, left, top, w, h, encoded = agent.grab(full=prev is None)
+                        except (ConnectionError, OSError):
+                            self._agent_drop()
+                            prev = None
+                            continue
+                        self._native = (nw, nh, left, top)
+                        resized = (w, h) != (self._frame_w, self._frame_h)
+                        changed = sorted(encoded)
+                        prev = b"agent"
+                    elif self._capturer.needs_scaling():  # very wide desktops: picture first
                         img = self._capturer.grab()
                         w, h = img.size
                         cur = img.tobytes()
                         resized = (w, h) != (self._frame_w, self._frame_h)
-                        changed = changed_tiles(None if resized else prev, cur, w, h)
+                        changed = changed_tiles(None if resized or prev == b"agent" else prev, cur, w, h)
+                        prev = cur
                     else:  # compare raw pixels; build the picture only if something changed
                         w, h, cur, _shot = self._capturer.grab_raw()
                         resized = (w, h) != (self._frame_w, self._frame_h)
-                        changed = changed_tiles(None if resized else prev, cur, w, h, bpp=4)
+                        changed = changed_tiles(None if resized or prev == b"agent" else prev, cur, w, h, bpp=4)
                         img = self._capturer.raw_to_image(w, h, cur) if changed else None
-                    prev = cur
+                        prev = cur
+                    if agent is None:
+                        nw, nh = self._capturer.primary_size()
+                        self._native = (nw, nh, self._capturer.left, self._capturer.top)
                     if changed:
                         cols = (w + TILE - 1) // TILE
-                        encoded = {}
-                        for i in changed:
-                            r, c = divmod(i, cols)
-                            box = (c * TILE, r * TILE, min(w, (c + 1) * TILE), min(h, (r + 1) * TILE))
-                            encoded[i] = self._capturer.encode_tile(img, box)
+                        if encoded is None:
+                            encoded = {}
+                            for i in changed:
+                                r, c = divmod(i, cols)
+                                box = (c * TILE, r * TILE, min(w, (c + 1) * TILE), min(h, (r + 1) * TILE))
+                                encoded[i] = self._capturer.encode_tile(img, box)
                         with self._tiles_lock:
                             if resized:
                                 self._frame_w, self._frame_h = w, h

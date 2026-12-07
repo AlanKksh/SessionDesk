@@ -20,6 +20,7 @@ class MsgType(IntEnum):
     IDENTIFY = 14  # viewer -> host: who I am (sealed)
     PERMS = 15  # host -> viewer: what I may do
     DENIED = 16  # host -> viewer: access blocked by the owner
+    CLIPBOARD = 17  # both ways: text copied on one PC, for Ctrl+V on the other (sealed)
 
 
 MAX_MESSAGE = 32 * 1024 * 1024  # stops a malicious peer from exhausting memory

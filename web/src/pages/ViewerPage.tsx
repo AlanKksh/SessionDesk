@@ -34,6 +34,41 @@ export default function ViewerPage() {
   const [status, setStatus] = useState("Conectando...");
   const [fps, setFps] = useState(0);
   const frameCount = useRef(0);
+  // Full screen: no toolbar (it slides in when the mouse touches the top edge).
+  const isFullNow = () => window.innerWidth >= screen.width && window.innerHeight >= screen.height;
+  const [full, setFull] = useState(isFullNow());
+  const [showBar, setShowBar] = useState(false);
+  // Fill: stretch the picture to the whole area even if the screens' shapes differ.
+  const [stretch, setStretch] = useState(() => localStorage.getItem("sd_viewer_stretch") === "1");
+
+  useEffect(() => {
+    const onResize = () => setFull(isFullNow());
+    window.addEventListener("resize", onResize);
+    document.addEventListener("fullscreenchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("fullscreenchange", onResize);
+    };
+  }, []);
+
+  const toggleFull = useCallback(async () => {
+    const r = await api.toggleFullscreen().catch(() => ({ ok: false }));
+    if (!r.ok) {
+      // Opened in a browser: use the browser's own full screen.
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      else await document.documentElement.requestFullscreen().catch(() => undefined);
+    }
+    setShowBar(false);
+    shellRef.current?.focus();
+  }, []);
+
+  const toggleStretch = () => {
+    setStretch((s) => {
+      localStorage.setItem("sd_viewer_stretch", s ? "0" : "1");
+      return !s;
+    });
+    shellRef.current?.focus();
+  };
 
   const send = useCallback((payload: Record<string, unknown>) => {
     if (!controlRef.current) return; // view only: the owner of that PC blocked mouse/keyboard
@@ -217,12 +252,25 @@ export default function ViewerPage() {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
-    if (x < 0 || y < 0 || x > rect.width || y > rect.height) return null;
+    // The canvas fills the area; the picture inside keeps its proportion unless
+    // "Preencher" is on, so find where the picture really is (letterbox offsets).
+    let left = rect.left;
+    let top = rect.top;
+    let width = rect.width;
+    let height = rect.height;
+    if (!canvas.classList.contains("stretch") && canvas.width > 0 && canvas.height > 0) {
+      const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+      width = canvas.width * scale;
+      height = canvas.height * scale;
+      left += (rect.width - width) / 2;
+      top += (rect.height - height) / 2;
+    }
+    const x = clientX - left;
+    const y = clientY - top;
+    if (x < 0 || y < 0 || x > width || y > height) return null;
     return {
-      x: Math.round((x / rect.width) * remoteRef.current.w),
-      y: Math.round((y / rect.height) * remoteRef.current.h),
+      x: Math.round((x / width) * remoteRef.current.w),
+      y: Math.round((y / height) * remoteRef.current.h),
     };
   };
 
@@ -258,6 +306,11 @@ export default function ViewerPage() {
 
   const onKey = (e: React.KeyboardEvent, down: boolean) => {
     e.preventDefault();
+    if (e.key === "F11") {
+      // F11 toggles full screen here and is not sent to the remote PC.
+      if (down && !e.repeat) toggleFull();
+      return;
+    }
     const vk = e.keyCode;
     if (!vk) return;
     if (down) pressedKeys.current.add(vk);
@@ -268,8 +321,13 @@ export default function ViewerPage() {
   return (
     <div
       ref={shellRef}
-      className="viewer-shell"
+      className={`viewer-shell${full ? " full" : ""}${full && showBar ? " show-bar" : ""}`}
       tabIndex={0}
+      onMouseMove={(e) => {
+        if (!full) return;
+        if (e.clientY <= 4) setShowBar(true);
+        else if (showBar && e.clientY > 64) setShowBar(false);
+      }}
       onKeyDown={(e) => onKey(e, true)}
       onKeyUp={(e) => onKey(e, false)}
     >
@@ -284,11 +342,25 @@ export default function ViewerPage() {
         </span>
         {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
         {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
+        <span className="viewer-toolbar-right">
+          <button
+            type="button"
+            className={`ad-btn secondary${stretch ? " active" : ""}`}
+            onClick={toggleStretch}
+            title="Esticar a imagem para ocupar a área toda (mesmo se o formato das telas for diferente)"
+          >
+            {stretch ? "Manter proporção" : "Preencher"}
+          </button>
+          <button type="button" className="ad-btn secondary" onClick={toggleFull} title="Tela cheia (F11)">
+            {full ? "Sair da tela cheia" : "Tela cheia"}
+          </button>
+        </span>
       </div>
       {notice && <div className="viewer-notice">⚠ {notice}</div>}
       <div className="viewer-stage interactive" onContextMenu={(e) => e.preventDefault()}>
         <canvas
           ref={canvasRef}
+          className={stretch ? "stretch" : ""}
           onMouseMove={onMouseMove}
           onMouseDown={onMouseDown}
           onMouseUp={onMouseUp}

@@ -11,7 +11,7 @@ TILE = 128  # screen is split in TILE x TILE squares; only changed squares are s
 class ScreenCapturer:
     """Captures the WHOLE desktop (all monitors) of the Windows session this process runs in."""
 
-    def __init__(self, jpeg_quality: int = 72, max_width: int = 2560):
+    def __init__(self, jpeg_quality: int = 75, max_width: int = 2560):
         self._jpeg_quality = jpeg_quality
         self._max_width = max_width
         self._lock = threading.Lock()
@@ -48,9 +48,34 @@ class ScreenCapturer:
             img = img.resize((int(w * scale), int(h * scale)), Image.Resampling.BILINEAR)
         return img
 
+    def grab_raw(self) -> Tuple[int, int, bytes, object]:
+        """Whole desktop as raw BGRA bytes (cheap, ~2 ms): compare these first and
+        only build a picture when something changed."""
+        with self._lock:
+            mon = self._sct.monitors[0]
+            if (mon["width"], mon["height"], mon["left"], mon["top"]) != (
+                self._native_w,
+                self._native_h,
+                self.left,
+                self.top,
+            ):
+                self._read_monitor()
+            shot = self._sct.grab(mon)
+        w, h = shot.size
+        return w, h, bytes(shot.raw), shot
+
+    def needs_scaling(self) -> bool:
+        return self._native_w > self._max_width
+
+    @staticmethod
+    def raw_to_image(w: int, h: int, raw: bytes) -> Image.Image:
+        return Image.frombuffer("RGB", (w, h), raw, "raw", "BGRX", 0, 1)
+
     def encode_tile(self, img: Image.Image, box: Tuple[int, int, int, int]) -> bytes:
+        # 4:2:0 chroma (as most remote-desktop tools): ~4x faster to encode and smaller
+        # than full-color 4:4:4, with almost no visible difference on screen content.
         buf = io.BytesIO()
-        img.crop(box).save(buf, format="JPEG", quality=self._jpeg_quality, subsampling=0)
+        img.crop(box).save(buf, format="JPEG", quality=self._jpeg_quality, subsampling=2)
         return buf.getvalue()
 
     def reset(self) -> None:
@@ -71,15 +96,18 @@ class ScreenCapturer:
             self._sct.close()
 
 
-def changed_tiles(prev: Optional[bytes], cur: bytes, w: int, h: int, tile: int = TILE) -> list[int]:
-    """Indexes (row * cols + col) of tiles whose pixels differ between two RGB buffers."""
+def changed_tiles(
+    prev: Optional[bytes], cur: bytes, w: int, h: int, tile: int = TILE, bpp: int = 3
+) -> list[int]:
+    """Indexes (row * cols + col) of tiles whose pixels differ between two buffers
+    (bpp=3 for RGB, 4 for raw BGRA)."""
     cols = (w + tile - 1) // tile
     rows = (h + tile - 1) // tile
     if prev is None or len(prev) != len(cur):
         return list(range(cols * rows))
     if prev == cur:  # fast path: nothing changed at all
         return []
-    stride = w * 3
+    stride = w * bpp
     out: list[int] = []
     for r in range(rows):
         y0, y1 = r * tile, min(h, (r + 1) * tile)
@@ -88,8 +116,8 @@ def changed_tiles(prev: Optional[bytes], cur: bytes, w: int, h: int, tile: int =
         if prev[band0:band1] == cur[band0:band1]:
             continue
         for c in range(cols):
-            x0 = c * tile * 3
-            x1 = min(w, (c + 1) * tile) * 3
+            x0 = c * tile * bpp
+            x1 = min(w, (c + 1) * tile) * bpp
             for y in range(y0, y1):
                 o = y * stride
                 if prev[o + x0 : o + x1] != cur[o + x0 : o + x1]:

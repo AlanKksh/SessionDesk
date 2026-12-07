@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RemoteAudio } from "../components/RemoteAudio";
 import { api } from "../api/client";
 import { TabStrip, useSessions } from "../components/SessionTabs";
 import UpdateButton from "../components/UpdateButton";
@@ -41,6 +42,17 @@ export default function ViewerPage({
   const [notice, setNotice] = useState("");
   // Badge while the local assistant (agent channel) acts on this session.
   const [agentActing, setAgentActing] = useState(false);
+  // Sound of this session: own volume and mute per tab (remembered per PC).
+  const audioKey = `sd_audio_${target?.peerId || target?.connectionId || `${target?.host}:${target?.port}`}`;
+  const [volume, setVolume] = useState(() => {
+    const v = Number(localStorage.getItem(`${audioKey}_vol`));
+    return Number.isFinite(v) && localStorage.getItem(`${audioKey}_vol`) !== null ? v : 80;
+  });
+  const [muted, setMuted] = useState(() => localStorage.getItem(`${audioKey}_mute`) === "1");
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const player = useRef<RemoteAudio | null>(null);
+  if (!player.current) player.current = new RemoteAudio();
   const agentTimer = useRef<number | undefined>(undefined);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -158,10 +170,17 @@ export default function ViewerPage({
           })
         );
         ws.send(JSON.stringify({ type: "active", active: activeRef.current }));
+        ws.send(JSON.stringify({ type: "audio", on: !mutedRef.current }));
       };
       ws.onmessage = (ev) => {
         if (typeof ev.data !== "string") {
-          queue.current.push(ev.data as ArrayBuffer);
+          const data = ev.data as ArrayBuffer;
+          const kind = new Uint8Array(data, 0, 1)[0];
+          if (kind === 2) {
+            if (!mutedRef.current) player.current?.play(data, 1);
+            return;
+          }
+          queue.current.push(data.slice(1)); // kind 1: screen squares
           drawTiles();
           return;
         }
@@ -369,6 +388,43 @@ export default function ViewerPage({
     heldButtons.current.clear();
   };
 
+  useEffect(() => {
+    player.current?.setVolume(volume / 100);
+    localStorage.setItem(`${audioKey}_vol`, String(volume));
+  }, [volume, audioKey]);
+
+  useEffect(() => {
+    localStorage.setItem(`${audioKey}_mute`, muted ? "1" : "0");
+    // Muted: the other PC stops sending the sound at all (saves internet).
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "audio", on: !muted }));
+  }, [muted, audioKey]);
+
+  useEffect(() => {
+    const p = player.current;
+    // Browsers start sound only after a user action.
+    const unlock = () => p?.unlock();
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      p?.close();
+    };
+  }, []);
+
+  const toggleMute = () => {
+    player.current?.unlock();
+    setMuted((m) => !m);
+  };
+
+  const changeVolume = (v: number) => {
+    player.current?.unlock();
+    setVolume(v);
+    if (v > 0 && muted) setMuted(false);
+    if (v === 0 && !muted) setMuted(true);
+  };
+
   const onKey = (e: React.KeyboardEvent, down: boolean) => {
     e.preventDefault();
     if (e.key === "F11") {
@@ -414,6 +470,34 @@ export default function ViewerPage({
         {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
         {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
         <span className="viewer-toolbar-right">
+          <span className="viewer-audio" title={muted ? "Som desta sessão: mudo" : `Som desta sessão: ${volume}%`}>
+            <button
+              type="button"
+              className={`viewer-audio-btn${muted ? " muted" : ""}`}
+              onClick={toggleMute}
+              aria-label={muted ? "Ativar o som desta sessão" : "Silenciar esta sessão"}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+                {muted ? (
+                  <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                ) : (
+                  <>
+                    {volume > 0 && <path d="M15.5 9.5a3.5 3.5 0 010 5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />}
+                    {volume > 50 && <path d="M18 7a7 7 0 010 10" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />}
+                  </>
+                )}
+              </svg>
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={muted ? 0 : volume}
+              onChange={(e) => changeVolume(Number(e.target.value))}
+              aria-label="Volume desta sessão"
+            />
+          </span>
           <button
             type="button"
             className={`ad-btn secondary${stretch ? " active" : ""}`}

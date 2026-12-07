@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from sessiondesk.capture import TILE, ScreenCapturer, changed_tiles
+from sessiondesk.audio import LoopbackAudio
 from sessiondesk.clipboard import ClipboardSync
 from sessiondesk.input_inject import apply_input_payload
 from sessiondesk.netutil import bind_exclusive, enable_keepalive
@@ -42,6 +43,7 @@ class _Peer:
     visitor_key: str = ""
     verified: bool = False
     control: bool = True
+    audio: bool = False  # this viewer wants to hear this PC
 
     def mark(self, tiles: list[int], screen_changed: bool = False) -> None:
         # Latest content per tile wins: a slow link never builds a backlog,
@@ -181,6 +183,8 @@ class HostServer:
         # Shared Ctrl+C / Ctrl+V with visitors that may control this PC.
         self._clip: Optional[ClipboardSync] = None
         self._clip_lock = threading.Lock()
+        # Sound of this PC, captured only while some viewer has it switched on.
+        self._audio = LoopbackAudio(self._audio_send)
         # owner's profile, shown to visitors (name, session name, role)
         self.profile_info: dict = {}
         self.session_issue = ""  # "" | "disconnected" | "unavailable"
@@ -374,6 +378,24 @@ class HostServer:
             except OSError:
                 pass
 
+    # ------------------------------------------------------------ sound
+    def _audio_send(self, chunk: bytes) -> None:
+        with self._peers_lock:
+            peers = [p for p in self._peers if p.audio]
+        for p in peers:
+            try:
+                p.chan.send(MsgType.AUDIO, chunk)
+            except OSError:
+                pass
+
+    def _audio_update(self) -> None:
+        with self._peers_lock:
+            wanted = any(p.audio for p in self._peers)
+        if wanted:
+            self._audio.start()
+        else:
+            self._audio.stop()
+
     # ------------------------------------------------------------ login
     def _login(self, conn: socket.socket, origin: str) -> Optional[tuple[SecureChannel, dict]]:
         retry = self._guard.retry_after(origin)
@@ -495,6 +517,12 @@ class HostServer:
                         chan.send(MsgType.PONG)
                     except OSError:
                         break
+                elif msg_type == MsgType.AUDIO_CTRL:
+                    try:
+                        peer.audio = bool(json.loads(payload.decode("utf-8")).get("on"))
+                    except (ValueError, AttributeError):
+                        continue
+                    self._audio_update()
                 elif msg_type == MsgType.CLIPBOARD:
                     if not peer.control:
                         continue  # view only: no access to this PC's clipboard
@@ -529,6 +557,7 @@ class HostServer:
             except OSError:
                 pass
             self._clip_stop_if_idle()
+            self._audio_update()
             if self._on_visitor_left:
                 try:
                     self._on_visitor_left(visitor)

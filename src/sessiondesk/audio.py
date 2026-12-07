@@ -20,8 +20,10 @@ def pack_chunk(pcm: bytes, rate: int = OUT_RATE, channels: int = 2) -> bytes:
 
 
 class LoopbackAudio:
-    def __init__(self, on_chunk: Callable[[bytes], None]):
+    def __init__(self, on_chunk: Callable[[bytes], None], on_status: Optional[Callable[[], None]] = None):
         self._on_chunk = on_chunk
+        self._on_status = on_status  # device or error changed: tell the viewers
+        self.device = ""
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.error = ""
@@ -44,7 +46,7 @@ class LoopbackAudio:
         try:
             import pyaudiowpatch as pyaudio
         except ImportError:
-            self.error = "Captura de som indisponível neste PC."
+            self._set("", "Captura de som indisponível neste PC (versão sem o módulo de áudio).")
             return
         while not self._stop.is_set():
             pa = None
@@ -67,13 +69,13 @@ class LoopbackAudio:
                     stream_callback=on_data,
                 )
                 stream.start_stream()
-                self.error = ""
+                self._set(str(dev.get("name", "")).replace(" [Loopback]", ""), "")
                 # The default device may change (headphones plugged in): follow it.
                 while not self._stop.wait(5.0):
                     if _default_changed(pa, dev) or not stream.is_active():
                         break
             except Exception as e:
-                self.error = f"Som: {e}"
+                self._set("", _explain(e))
                 self._stop.wait(2.0)
             finally:
                 try:
@@ -87,6 +89,18 @@ class LoopbackAudio:
                         pa.terminate()
                 except Exception:
                     pass
+
+    def _set(self, device: str, error: str) -> None:
+        changed = (device, error) != (self.device, self.error)
+        self.device, self.error = device, error
+        if changed and self._on_status:
+            try:
+                self._on_status()
+            except Exception:
+                pass
+
+    def status(self) -> dict:
+        return {"device": self.device, "error": self.error}
 
     def _emit(self, data: bytes, rate: int, ch: int) -> None:
         a = np.frombuffer(data, dtype=np.int16)
@@ -109,6 +123,14 @@ class LoopbackAudio:
             self._on_chunk(pack_chunk(a.astype("<i2").tobytes()))
         except Exception:
             pass
+
+
+def _explain(e: Exception) -> str:
+    text = str(e)
+    if "loopback" in text.lower() or "default" in text.lower() or "-9996" in text or "-9998" in text:
+        return ("Este usuário do Windows não tem saída de som (comum em sessão de Área de Trabalho "
+                "Remota configurada como 'Não reproduzir').")
+    return f"Não foi possível capturar o som: {text}"
 
 
 def _default_loopback(pa) -> dict:

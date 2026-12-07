@@ -75,6 +75,7 @@ export type SavedConnection = {
   online: boolean;
   route?: "servidor" | "direto";
   favorite?: boolean;
+  group?: string;
   thumb?: number;
 };
 
@@ -201,6 +202,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  renameGroup: (old: string, next: string) =>
+    request<{ status: string }>("/api/groups/rename", post({ old, new: next })),
   deleteConnection: (id: string) =>
     request<{ status: string }>(`/api/connections/${id}`, { method: "DELETE" }),
   saveThumb: (id: string, data: string) =>

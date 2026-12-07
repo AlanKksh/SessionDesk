@@ -38,6 +38,7 @@ class SavedConnection:
     auto_login: bool = False
     stored_password: str = ""
     favorite: bool = False
+    group: str = ""  # folder in "Meus PCs" ("" = no folder)
 
     def ensure_id(self) -> None:
         if not self.id:
@@ -179,6 +180,7 @@ def _conn_from_dict(d: dict) -> SavedConnection:
         auto_login=bool(d.get("auto_login", False)),
         stored_password=d.get("stored_password", ""),
         favorite=bool(d.get("favorite", False)),
+        group=str(d.get("group", "") or "")[:60],
     )
     if not conn.stored_password and d.get("password_plain"):
         conn.set_password_plain(d.get("password_plain", ""))

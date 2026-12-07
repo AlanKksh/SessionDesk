@@ -471,6 +471,12 @@ class ConnectionUpdate(BaseModel):
     password: Optional[str] = None
     autoLogin: Optional[bool] = None
     favorite: Optional[bool] = None
+    group: Optional[str] = None
+
+
+class GroupRename(BaseModel):
+    old: str
+    new: str = ""
 
 
 class ThumbUpload(BaseModel):
@@ -509,6 +515,7 @@ def _conn_payload(c: SavedConnection, online: Optional[bool] = None) -> dict[str
         "online": online,
         "route": "servidor" if _use_relay(pid) else "direto",
         "favorite": c.favorite,
+        "group": c.group,
         "thumb": _thumb_version(c.id),
     }
 
@@ -966,6 +973,8 @@ def create_app() -> FastAPI:
                     c.auto_login = body.autoLogin
                 if body.favorite is not None:
                     c.favorite = body.favorite
+                if body.group is not None:
+                    c.group = body.group.strip()[:60]
                 save_config(_cfg)
                 return _conn_payload(c)
         return {"error": "not_found"}
@@ -1008,6 +1017,16 @@ def create_app() -> FastAPI:
         if _updater:
             _updater.start_install()
         return _updater.snapshot() if _updater else {}
+
+    @app.post("/api/groups/rename")
+    def rename_group(body: GroupRename) -> dict[str, Any]:
+        """Renames a folder (new = "" undoes it: its PCs go back to no folder)."""
+        old, new = body.old.strip(), body.new.strip()[:60]
+        for c in _cfg.saved_connections:
+            if c.group == old:
+                c.group = new
+        save_config(_cfg)
+        return {"status": "ok"}
 
     @app.delete("/api/connections/{conn_id}")
     def delete_connection(conn_id: str) -> dict[str, str]:

@@ -5,10 +5,12 @@ import { SavedConnection } from "../api/client";
 export function CardMenu({
   onRename,
   onPassword,
+  onMove,
   onDelete,
 }: {
   onRename: () => void;
   onPassword: () => void;
+  onMove?: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -46,6 +48,7 @@ export function CardMenu({
         <div className="ad-card-menu-list">
           <button type="button" onClick={pick(onRename)}>Renomear</button>
           <button type="button" onClick={pick(onPassword)}>Alterar senha salva</button>
+          {onMove && <button type="button" onClick={pick(onMove)}>Mover para pasta…</button>}
           <button type="button" className="danger" onClick={pick(onDelete)}>Remover</button>
         </div>
       )}
@@ -129,7 +132,78 @@ export type PcDialogState =
   | { kind: "rename"; pc: SavedConnection }
   | { kind: "password"; pc: SavedConnection }
   | { kind: "delete"; pc: SavedConnection }
+  | { kind: "move"; pc: SavedConnection }
+  | { kind: "renameFolder"; folder: string }
   | null;
+
+/** Choose a folder for a PC: an existing one, a new one, or none. */
+export function MoveToFolderDialog({
+  pc,
+  folders,
+  onCancel,
+  onPick,
+}: {
+  pc: SavedConnection;
+  folders: string[];
+  onCancel: () => void;
+  onPick: (folder: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const current = pc.group || "";
+  return (
+    <div className="ad-modal-backdrop" onClick={onCancel}>
+      <form
+        className="ad-modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) onPick(name.trim());
+        }}
+      >
+        <h2>Mover "{pc.name}" para pasta</h2>
+        {folders.length > 0 && (
+          <div className="sd-folder-pick">
+            {folders.map((f) => (
+              <button
+                key={f}
+                type="button"
+                className={`ad-btn secondary${f === current ? " active" : ""}`}
+                onClick={() => onPick(f)}
+              >
+                📁 {f}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="ad-form-row">
+          <label>Nova pasta</label>
+          <input
+            autoFocus
+            className="ad-input"
+            placeholder="Ex.: Notebook, Cliente X, João..."
+            value={name}
+            maxLength={60}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && onCancel()}
+          />
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+          <button type="submit" className="ad-btn" disabled={!name.trim()}>
+            Criar e mover
+          </button>
+          {current && (
+            <button type="button" className="ad-btn secondary" onClick={() => onPick("")}>
+              Tirar da pasta
+            </button>
+          )}
+          <button type="button" className="ad-btn secondary" onClick={onCancel}>
+            Cancelar
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 export function ConfirmDialog({
   title,

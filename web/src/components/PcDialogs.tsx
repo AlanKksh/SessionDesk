@@ -60,6 +60,7 @@ export function InputDialog({
   initial = "",
   password = false,
   confirmText = "OK",
+  allowEmpty = false,
   extra,
   onCancel,
   onConfirm,
@@ -69,6 +70,7 @@ export function InputDialog({
   initial?: string;
   password?: boolean;
   confirmText?: string;
+  allowEmpty?: boolean;
   extra?: (value: string) => React.ReactNode;
   onCancel: () => void;
   onConfirm: (value: string, remember: boolean) => void;
@@ -83,7 +85,7 @@ export function InputDialog({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!value.trim()) return;
+    if (!allowEmpty && !value.trim()) return;
     onConfirm(value, remember);
   };
 

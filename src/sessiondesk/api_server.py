@@ -45,6 +45,7 @@ _cfg: AppConfig = load_config()
 _client_count = 0
 _active_clients: list[dict[str, Any]] = []
 on_show_window: Optional[Callable[[], None]] = None
+on_toggle_fullscreen: Optional[Callable[[], bool]] = None
 on_notify: Optional[Callable[[str, str], None]] = None  # (title, message) -> tray balloon
 on_exit_app: Optional[Callable[[], None]] = None  # quit the whole program (used after an update)
 _updater: Optional[Updater] = None
@@ -571,6 +572,11 @@ def create_app() -> FastAPI:
         if on_show_window:
             on_show_window()
         return {"status": "ok"}
+
+    @app.post("/api/window/fullscreen")
+    def toggle_fullscreen() -> dict[str, bool]:
+        # ok=False (e.g. opened in a browser): the page uses the browser's full screen.
+        return {"ok": bool(on_toggle_fullscreen and on_toggle_fullscreen())}
 
     @app.get("/api/ping")
     def ping() -> dict[str, str]:

@@ -152,7 +152,7 @@ class HostServer:
         on_visitor_left: Optional[Callable[[ConnectedClient], None]] = None,
         on_visitor_joined: Optional[Callable[[ConnectedClient], None]] = None,
         policy: Optional[Callable[[str, str, str, dict], dict]] = None,
-        target_fps: float = 30.0,
+        target_fps: float = 40.0,
         listen: bool = True,
     ):
         # listen=False: no direct IP:port access at all, only through the server
@@ -173,6 +173,9 @@ class HostServer:
         self._peers: list[_Peer] = []
         self._peers_lock = threading.Lock()
         self._capturer = ScreenCapturer()
+        # Set by every mouse/keyboard event: capture right away instead of waiting
+        # for the next scheduled frame, so the result of an action shows sooner.
+        self._kick = threading.Event()
         self._guard = LoginGuard()
         # owner's profile, shown to visitors (name, session name, role)
         self.profile_info: dict = {}
@@ -460,6 +463,7 @@ class HostServer:
                     w, h = self._capturer.primary_size()
                     try:
                         apply_input_payload(payload, w, h, self._capturer.left, self._capturer.top)
+                        self._kick.set()
                     except Exception:
                         # e.g. SendInput blocked by a UAC prompt or lock screen:
                         # ignore this event, keep the session alive.
@@ -556,11 +560,17 @@ class HostServer:
                     elif self.session_issue == "disconnected":
                         self._set_session_issue("")
                 try:
-                    img = self._capturer.grab()
-                    w, h = img.size
-                    cur = img.tobytes()
-                    resized = (w, h) != (self._frame_w, self._frame_h)
-                    changed = changed_tiles(None if resized else prev, cur, w, h)
+                    if self._capturer.needs_scaling():  # very wide desktops: picture first
+                        img = self._capturer.grab()
+                        w, h = img.size
+                        cur = img.tobytes()
+                        resized = (w, h) != (self._frame_w, self._frame_h)
+                        changed = changed_tiles(None if resized else prev, cur, w, h)
+                    else:  # compare raw pixels; build the picture only if something changed
+                        w, h, cur, _shot = self._capturer.grab_raw()
+                        resized = (w, h) != (self._frame_w, self._frame_h)
+                        changed = changed_tiles(None if resized else prev, cur, w, h, bpp=4)
+                        img = self._capturer.raw_to_image(w, h, cur) if changed else None
                     prev = cur
                     if changed:
                         cols = (w + TILE - 1) // TILE
@@ -594,7 +604,11 @@ class HostServer:
                     time.sleep(0.5)
                     continue
                 elapsed = time.perf_counter() - started
-                time.sleep(max(0.0, interval - elapsed))
+                # Wait for the next frame, or less if someone clicked/typed meanwhile
+                # (a few ms later, so the remote app has time to react).
+                if self._kick.wait(max(0.0, interval - elapsed)):
+                    self._kick.clear()
+                    time.sleep(0.008)
         finally:
             if awake:
                 _keep_awake(False)

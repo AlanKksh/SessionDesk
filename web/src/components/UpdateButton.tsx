@@ -11,11 +11,12 @@ export default function UpdateButton({ label = "Atualizar agora", autoCheck = tr
 
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      (autoCheck && !info ? api.checkUpdate() : api.update())
-        .then((u) => alive && setInfo(u))
-        .catch(() => undefined);
-    load();
+    // Ask for a fresh check only once (when the card appears); afterwards just read
+    // the program's last result, which it refreshes by itself every 10 minutes.
+    const fetchInfo = (fresh: boolean) =>
+      (fresh ? api.checkUpdate() : api.update()).then((u) => alive && setInfo(u)).catch(() => undefined);
+    const load = () => fetchInfo(false);
+    fetchInfo(autoCheck && !started);
     const t = setInterval(load, started ? 700 : 5000);
     return () => {
       alive = false;

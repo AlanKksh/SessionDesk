@@ -124,11 +124,29 @@ def _close_running(*exes: Path) -> None:
         pass
 
 
+def installed_version() -> str:
+    """Version recorded by the last install/update (Apps list entry)."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _UNINSTALL_KEY) as k:
+            return str(winreg.QueryValueEx(k, "DisplayVersion")[0])
+    except OSError:
+        return ""
+
+
 def install() -> Path:
     """Copy this exe to the user's install dir (overwriting = update) and create icons."""
     target = installed_exe()
     target.parent.mkdir(parents=True, exist_ok=True)
     src = Path(sys.executable).resolve()
+    from sessiondesk import __version__
+    from sessiondesk.updater import parse_version
+
+    current = installed_version()
+    if target.exists() and current and parse_version(current) > parse_version(__version__):
+        # An old installer (e.g. left in Downloads) must never downgrade: open the installed one.
+        return target
     if src != target.resolve():
         # Copy to a temp name, check it is identical, then swap in one step.
         tmp = target.with_name(f"{APP_NAME}.installing.exe")

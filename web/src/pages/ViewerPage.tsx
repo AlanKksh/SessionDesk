@@ -30,6 +30,8 @@ export default function ViewerPage({
   const remoteRef = useRef({ w: 1, h: 1 });
   const pendingMove = useRef<Pos | null>(null);
   const moveScheduled = useRef(false);
+  const heldButtons = useRef<Set<number>>(new Set());
+  const lastPos = useRef<Pos | null>(null);
   const queue = useRef<ArrayBuffer[]>([]);
   const drawing = useRef(false);
   const controlRef = useRef(true);
@@ -262,7 +264,9 @@ export default function ViewerPage({
     return () => canvas.removeEventListener("wheel", onWheel);
   }, [send]);
 
-  const mapPos = (clientX: number, clientY: number): Pos | null => {
+  // clamp: while a button is held (dragging) a pointer outside the picture is pinned
+  // to its edge, so the drag goes on instead of being lost.
+  const mapPos = (clientX: number, clientY: number, clamp = false): Pos | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
@@ -279,9 +283,13 @@ export default function ViewerPage({
       left += (rect.width - width) / 2;
       top += (rect.height - height) / 2;
     }
-    const x = clientX - left;
-    const y = clientY - top;
-    if (x < 0 || y < 0 || x > width || y > height) return null;
+    let x = clientX - left;
+    let y = clientY - top;
+    if (x < 0 || y < 0 || x > width || y > height) {
+      if (!clamp) return null;
+      x = Math.min(Math.max(x, 0), width - 1);
+      y = Math.min(Math.max(y, 0), height - 1);
+    }
     return {
       x: Math.round((x / width) * remoteRef.current.w),
       y: Math.round((y / height) * remoteRef.current.h),
@@ -289,33 +297,63 @@ export default function ViewerPage({
   };
 
   // Mouse moves: at most one per animation frame (~60/s) instead of hundreds.
-  const onMouseMove = (e: React.MouseEvent) => {
-    const p = mapPos(e.clientX, e.clientY);
+  const onMouseMove = (e: React.PointerEvent) => {
+    const p = mapPos(e.clientX, e.clientY, heldButtons.current.size > 0);
     if (!p) return;
     pendingMove.current = p;
     if (moveScheduled.current) return;
     moveScheduled.current = true;
     requestAnimationFrame(() => {
       moveScheduled.current = false;
-      if (pendingMove.current) send({ kind: "move", ...pendingMove.current });
-      pendingMove.current = null;
+      flushMove();
     });
   };
 
-  const button = (e: React.MouseEvent) => (e.button === 2 ? 1 : e.button === 1 ? 2 : 0);
+  function flushMove() {
+    if (pendingMove.current) {
+      send({ kind: "move", ...pendingMove.current });
+      lastPos.current = pendingMove.current;
+    }
+    pendingMove.current = null;
+  }
 
-  const onMouseDown = (e: React.MouseEvent) => {
+  const button = (e: React.PointerEvent) => (e.button === 2 ? 1 : e.button === 1 ? 2 : 0);
+
+  const onMouseDown = (e: React.PointerEvent) => {
     shellRef.current?.focus();
     const p = mapPos(e.clientX, e.clientY);
     if (!p) return;
     e.preventDefault();
+    // Keep receiving the moves and the release even outside the picture (drag
+    // a taskbar icon, a window, a selection...).
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    flushMove(); // the press must land where the pointer really is
+    heldButtons.current.add(button(e));
+    lastPos.current = p;
     send({ kind: "click", button: button(e), down: true, ...p });
   };
 
-  const onMouseUp = (e: React.MouseEvent) => {
-    const p = mapPos(e.clientX, e.clientY);
+  const onMouseUp = (e: React.PointerEvent) => {
+    const b = button(e);
+    if (!heldButtons.current.has(b)) return;
+    heldButtons.current.delete(b);
+    const p = mapPos(e.clientX, e.clientY, true);
     if (!p) return;
-    send({ kind: "click", button: button(e), down: false, ...p });
+    flushMove();
+    send({ kind: "click", button: b, down: false, ...p });
+  };
+
+  // Lost pointer (window lost focus, tab switched): never leave a button held remotely.
+  const releaseButtons = () => {
+    for (const b of heldButtons.current) {
+      const p = lastPos.current;
+      if (p) send({ kind: "click", button: b, down: false, ...p });
+    }
+    heldButtons.current.clear();
   };
 
   const onKey = (e: React.KeyboardEvent, down: boolean) => {
@@ -381,9 +419,10 @@ export default function ViewerPage({
         <canvas
           ref={canvasRef}
           className={stretch ? "stretch" : ""}
-          onMouseMove={onMouseMove}
-          onMouseDown={onMouseDown}
-          onMouseUp={onMouseUp}
+          onPointerMove={onMouseMove}
+          onPointerDown={onMouseDown}
+          onPointerUp={onMouseUp}
+          onLostPointerCapture={releaseButtons}
         />
       </div>
     </div>

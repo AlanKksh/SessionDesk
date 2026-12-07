@@ -18,6 +18,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
   const [autostart, setAutostart] = useState(false);
   const [relayServer, setRelayServer] = useState("");
   const [allowDirect, setAllowDirect] = useState(false);
+  const [minPw, setMinPw] = useState(8);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [idDialog, setIdDialog] = useState(false);
@@ -26,6 +27,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
     if (!open) return;
     api.configWithPassword().then((c) => {
       setDisplayName(c.device.displayName);
+      setMinPw(c.device.account?.minAccessPassword ?? 8);
       setOperatorName(c.device.operatorName || c.device.displayName);
       setPort(c.device.port);
       setPassword(c.password);
@@ -41,8 +43,8 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
 
   const save = async () => {
     setError("");
-    if (password.trim().length < 8) {
-      setError("A senha de acesso precisa ter pelo menos 8 caracteres.");
+    if (password.trim().length < minPw) {
+      setError(`A senha de acesso precisa ter pelo menos ${minPw} caracteres.`);
       return;
     }
     try {
@@ -100,7 +102,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
           />
         </div>
         <div className="ad-form-row">
-          <label>Senha de acesso a esta sessão (mín. 8 caracteres — você define, e quem conecta precisa dela)</label>
+          <label>Senha de acesso a esta sessão (mín. {minPw} caracteres — você define, e quem conecta precisa dela)</label>
           <input
             className="ad-input"
             type="password"

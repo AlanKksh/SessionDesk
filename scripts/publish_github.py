@@ -72,16 +72,14 @@ def main() -> None:
                 "tag_name": f"v{version}",
                 "name": f"SessionDesk {version}",
                 "body": "SessionDesk.exe: dê dois cliques em cada usuário do Windows para instalar. "
-                "Quem já tem o programa vê o aviso com o botão Atualizar.\n\n"
-                "SessionDesk-Servidor.exe: somente no notebook que hospeda, uma única vez.",
+                "Quem já tem o programa vê o aviso com o botão Atualizar.",
             }
         ).encode(),
     )
     upload = rel["upload_url"].split("{")[0]
     files = [(update / "version.json", "application/json"), (update / "SessionDesk.exe", "application/octet-stream")]
-    server_exe = root / "dist" / "SessionDesk-Servidor.exe"
-    if server_exe.exists():  # handy download for the notebook; the updater ignores it
-        files.append((server_exe, "application/octet-stream"))
+    # SessionDesk-Servidor.exe is NEVER published here: this repo is public, and the
+    # server stays only with the administrator (dist/ or the private repo).
     for path, ctype in files:
         name = path.name
         data = path.read_bytes()

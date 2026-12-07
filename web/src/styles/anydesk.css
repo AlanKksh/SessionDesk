@@ -1228,6 +1228,14 @@ body {
 .sd-tab-pane > .sd-app {
   min-height: 100vh;
 }
+.viewer-agent-badge {
+  margin-left: 10px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: #2a3f66;
+  color: #cfe0ff;
+  font-size: 12px;
+}
 .sd-tabstrip {
   display: flex;
   align-items: flex-end;

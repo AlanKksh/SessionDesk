@@ -105,6 +105,16 @@ class DesktopApp:
 
     # ---- main loop (must run on the main thread) ----------------------
     def run(self) -> None:
+        import os
+
+        # Keep the remote sessions live while this window is behind other windows or
+        # minimized (WebView2 would otherwise slow down or pause the page).
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+            "--disable-features=ElasticOverscroll,CalculateNativeWinOcclusion "
+            "--disable-background-timer-throttling "
+            "--disable-renderer-backgrounding "
+            "--disable-backgrounding-occluded-windows"
+        )
         import webview
 
         self._start_tray()

@@ -20,6 +20,7 @@ export type DeviceInfo = {
   profileContact?: string;
   idLength?: number;
   allowDirect?: boolean;
+  agent?: { enabled: boolean; pipe: string; hotkey: string; error: string };
   account?: AccountInfo;
 };
 

@@ -20,6 +20,8 @@ class MsgType(IntEnum):
     IDENTIFY = 14  # viewer -> host: who I am (sealed)
     PERMS = 15  # host -> viewer: what I may do
     DENIED = 16  # host -> viewer: access blocked by the owner
+    AUDIO = 18  # host -> viewer: [u32 rate][u8 channels] + 16-bit PCM (sealed)
+    AUDIO_CTRL = 19  # viewer -> host: {"on": bool} send me the sound or stop
     CLIPBOARD = 17  # both ways: text copied on one PC, for Ctrl+V on the other (sealed)
 
 

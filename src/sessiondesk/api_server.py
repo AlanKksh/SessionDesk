@@ -29,6 +29,7 @@ from sessiondesk.config_store import (
     save_config,
 )
 from sessiondesk.host_server import ConnectedClient, HostServer
+from sessiondesk.clipboard import ClipboardSync
 from sessiondesk.protocol import MsgType
 from sessiondesk.secure_channel import AuthError, client_handshake
 from sessiondesk.updater import Updater, is_newer
@@ -1001,6 +1002,7 @@ def create_app() -> FastAPI:
         loop = asyncio.get_running_loop()
         stop = threading.Event()
         sock: Optional[socket.socket] = None
+        clip: Optional[ClipboardSync] = None
 
         try:
             hello = await websocket.receive_text()
@@ -1055,6 +1057,19 @@ def create_app() -> FastAPI:
                 await websocket.send_json({"type": "error", "message": str(e), "fatal": True, "code": e.code})
                 return
             sock.settimeout(None)
+
+            # Shared Ctrl+C / Ctrl+V: what is copied here goes to the remote PC and back.
+            # (The remote PC only accepts it while this visitor may control it.)
+            def clip_out(text: str) -> None:
+                try:
+                    chan.send(MsgType.CLIPBOARD, json.dumps({"text": text}, ensure_ascii=False).encode("utf-8"))
+                except OSError:
+                    pass
+
+            try:
+                clip = ClipboardSync(clip_out).start()
+            except Exception:
+                clip = None
 
             async def recv_inputs() -> None:
                 while not stop.is_set():
@@ -1126,6 +1141,10 @@ def create_app() -> FastAPI:
                                 {"type": "perms", "control": bool(info.get("control")), "host": host_info,
                                  "notice": str(info.get("notice", ""))}
                             )
+                        elif msg_type == MsgType.CLIPBOARD:
+                            text = json.loads(payload.decode("utf-8")).get("text")
+                            if clip is not None and isinstance(text, str):
+                                await loop.run_in_executor(None, clip.received, text)
                         elif msg_type == MsgType.DENIED:
                             info = json.loads(payload.decode("utf-8"))
                             await websocket.send_json(
@@ -1162,6 +1181,8 @@ def create_app() -> FastAPI:
             pass
         finally:
             stop.set()
+            if clip is not None:
+                clip.stop()
             if sock:
                 try:
                     sock.close()

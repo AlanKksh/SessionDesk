@@ -86,6 +86,31 @@ def main() -> int:
     args = sys.argv[1:]
     _set_dpi_aware()
 
+    # Administrator access (SYSTEM service + one agent per session): see sysservice.py.
+    if "--agent" in args:
+        from sessiondesk.sysagent import run_agent
+
+        return run_agent()
+    if "--service" in args:
+        from sessiondesk.sysservice import run_service
+
+        return run_service(args)
+    if "--install-service" in args or "--uninstall-service" in args:
+        from sessiondesk import installer, sysservice
+
+        installing = "--install-service" in args
+        err = sysservice.install() if installing else sysservice.uninstall()
+        if err:
+            installer.message_box(err, error=True)
+        elif installing:
+            installer.message_box(
+                "Acesso de administrador instalado neste PC.\n"
+                "Cada usuário do Windows liga ou desliga em Configurações do SessionDesk."
+            )
+        else:
+            installer.message_box("Acesso de administrador removido deste PC.")
+        return 0
+
     if "--uninstall" in args:
         from sessiondesk import installer
 

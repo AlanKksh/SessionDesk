@@ -1,6 +1,6 @@
 import { InputDialog } from "./PcDialogs";
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, type AdminAccess } from "../api/client";
 
 type Props = {
   open: boolean;
@@ -19,6 +19,9 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
   const [relayServer, setRelayServer] = useState("");
   const [allowDirect, setAllowDirect] = useState(false);
   const [agentOn, setAgentOn] = useState(false);
+  const [adminOn, setAdminOn] = useState(false);
+  const [admin, setAdmin] = useState<AdminAccess | null>(null);
+  const [adminMsg, setAdminMsg] = useState("");
   const [agentInfo, setAgentInfo] = useState<{ pipe: string; hotkey: string; error: string } | null>(null);
   const [minPw, setMinPw] = useState(8);
   const [error, setError] = useState("");
@@ -39,11 +42,51 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
       setRelayServer(c.device.relayServer || "");
       setAllowDirect(!!c.device.allowDirect);
       setAgentOn(!!c.device.agent?.enabled);
+      setAdminOn(!!c.device.adminAccess);
       setAgentInfo(c.device.agent || null);
     });
   }, [open]);
 
+  // Service state: refreshed while the window is open (installing takes a few seconds).
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const load = () =>
+      api
+        .adminAccess()
+        .then((a) => alive && setAdmin(a))
+        .catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 2000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [open]);
+
   if (!open) return null;
+
+  const installAdmin = async () => {
+    setAdminMsg("Confirme na janela do Windows (pede a senha de um administrador deste PC)...");
+    try {
+      await api.installAdminAccess();
+      setAdminMsg("Instalando... leva alguns segundos.");
+    } catch (e) {
+      setAdminMsg(e instanceof Error ? e.message : "Instalação cancelada.");
+    }
+  };
+
+  const adminState = !admin
+    ? ""
+    : !admin.installed
+      ? "Ainda não instalado neste PC: precisa da senha de um administrador do Windows uma única vez."
+      : !admin.agentRunning
+        ? "Instalado. Iniciando o serviço nesta sessão..."
+        : adminOn && admin.active
+          ? "Ativo: quem conecta com controle pode usar janelas de administrador, o UAC e a tela de bloqueio."
+          : adminOn
+            ? "Pronto. Passa a valer na próxima conexão (ou em alguns segundos)."
+            : "Serviço instalado. Marque a opção para usar nesta conta.";
 
   const save = async () => {
     setError("");
@@ -63,6 +106,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
       relayServer,
       allowDirect,
       agentEnabled: agentOn,
+      adminAccess: adminOn,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao salvar");
@@ -140,6 +184,28 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
           <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
           Iniciar automaticamente com o Windows neste usuário
         </label>
+        <label className="ad-check">
+          <input type="checkbox" checked={adminOn} onChange={(e) => setAdminOn(e.target.checked)} />
+          Permitir acesso de administrador (janelas de administrador, confirmação do UAC e tela de bloqueio)
+        </label>
+        {(adminOn || admin?.installed) && admin && (
+          <div style={{ color: "#aaa", fontSize: 12, margin: "2px 0 8px 26px", lineHeight: 1.5 }}>
+            {adminState}
+            {adminMsg && (
+              <>
+                <br />
+                {adminMsg}
+              </>
+            )}
+            {!admin.installed && admin.canInstall && (
+              <div style={{ marginTop: 6 }}>
+                <button type="button" className="ad-btn secondary" onClick={installAdmin}>
+                  Instalar no PC (administrador)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <label className="ad-check">
           <input type="checkbox" checked={agentOn} onChange={(e) => setAgentOn(e.target.checked)} />
           Permitir que um assistente neste PC use as sessões abertas em segundo plano

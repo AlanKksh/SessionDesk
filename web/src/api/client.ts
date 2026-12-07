@@ -20,6 +20,7 @@ export type DeviceInfo = {
   profileContact?: string;
   idLength?: number;
   allowDirect?: boolean;
+  adminAccess?: boolean;
   agent?: { enabled: boolean; pipe: string; hotkey: string; error: string };
   account?: AccountInfo;
 };
@@ -163,7 +164,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
+export type AdminAccess = {
+  enabled: boolean;
+  installed: boolean;
+  agentRunning: boolean;
+  agentVersion: string;
+  active: boolean;
+  canInstall: boolean;
+};
+
 export const api = {
+  adminAccess: () => request<AdminAccess>("/api/admin-access"),
+  installAdminAccess: () => request<{ status: string }>("/api/admin-access/install", post({})),
+  uninstallAdminAccess: () => request<{ status: string }>("/api/admin-access/uninstall", post({})),
   account: () => request<AccountInfo>("/api/account"),
   toggleFullscreen: () => request<{ ok: boolean }>("/api/window/fullscreen", post({})),
   login: (user: string, password: string, server?: string) =>

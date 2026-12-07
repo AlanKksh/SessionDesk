@@ -22,13 +22,18 @@ from typing import Callable, Optional
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from sessiondesk import __version__
+import urllib.error
 import urllib.request
 
 from sessiondesk import server_config
 from sessiondesk.relay_client import _connect, parse_relay, read_line, send_line
 
-GITHUB_API = os.environ.get("SESSIONDESK_UPDATE_API", "https://api.github.com")
-HTTP_HEADERS = {"User-Agent": "SessionDesk-Updater", "Accept": "application/vnd.github+json"}
+# Plain release-download links (github.com/<repo>/releases/latest/download/...) are not
+# subject to the API limit of 60 requests/hour per IP, which a notebook with several
+# Windows users (one IP) would exhaust. The API is not used at all.
+GITHUB_WEB = os.environ.get("SESSIONDESK_UPDATE_WEB", "https://github.com")
+MIN_CHECK_INTERVAL = 300.0  # never ask GitHub more than once per 5 minutes
+HTTP_HEADERS = {"User-Agent": "SessionDesk-Updater", "Accept": "*/*"}
 
 
 def _http_json(url: str, timeout: float = 10.0) -> dict:
@@ -39,6 +44,20 @@ try:
     from sessiondesk.release_key import RELEASE_PUBLIC_KEY
 except ImportError:  # pragma: no cover
     RELEASE_PUBLIC_KEY = ""
+
+
+def _log(msg: str) -> None:
+    """Appends to %LOCALAPPDATA%/SessionDesk/update.log (kept small)."""
+    try:
+        from sessiondesk.paths import app_data_dir
+
+        path = Path(app_data_dir()) / "update.log"
+        if path.exists() and path.stat().st_size > 200_000:
+            path.replace(path.with_suffix(".log.1"))
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{__version__}] {msg}\n")
+    except OSError:
+        pass
 
 
 def parse_version(v: str) -> tuple[int, ...]:
@@ -65,6 +84,7 @@ class Updater:
         self.working = False
         self._info: Optional[dict] = None
         self._stop = threading.Event()
+        self._last_check = 0.0
 
     # ---------------------------------------------------------------- info
     def snapshot(self) -> dict:
@@ -79,8 +99,13 @@ class Updater:
         }
 
     def check(self) -> Optional[dict]:
-        info = self._check_github() if getattr(server_config, "UPDATE_REPO", "") else None
-        if info is None:
+        # The screen may ask often: reuse the last answer for a few minutes.
+        if time.time() - self._last_check < MIN_CHECK_INTERVAL:
+            return self._info
+        self._last_check = time.time()
+        has_repo = bool(getattr(server_config, "UPDATE_REPO", ""))
+        info = self._check_github() if has_repo else None
+        if info is None and not has_repo:
             info = self._check_relay()
         if info is None:
             return None
@@ -91,15 +116,20 @@ class Updater:
         return info
 
     def _check_github(self) -> Optional[dict]:
+        base = f"{GITHUB_WEB}/{server_config.UPDATE_REPO}/releases"
         try:
-            rel = _http_json(f"{GITHUB_API}/repos/{server_config.UPDATE_REPO}/releases/latest")
-            assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets", [])}
-            if not (assets.get("version.json") and assets.get("SessionDesk.exe")):
-                return None
-            info = _http_json(assets["version.json"])
-            return {**info, "ok": True, "source": "github", "url": assets["SessionDesk.exe"]}
+            info = _http_json(f"{base}/latest/download/version.json")
+            version = str(info["version"])
+            return {**info, "ok": True, "source": "github", "url": f"{base}/download/v{version}/SessionDesk.exe"}
+        except urllib.error.HTTPError as e:
+            self.status = (
+                "Nenhuma atualização publicada."
+                if e.code == 404
+                else f"Não foi possível consultar atualizações agora (GitHub {e.code}). Tento de novo em alguns minutos."
+            )
         except (OSError, ValueError, KeyError):
-            return None
+            self.status = "Não foi possível consultar atualizações agora. Tento de novo em alguns minutos."
+        return None
 
     def _check_relay(self) -> Optional[dict]:
         relay = parse_relay(self._relay_address())
@@ -139,16 +169,20 @@ class Updater:
             if not _can_self_install():
                 self.status = "Atualização automática só funciona no programa instalado (SessionDesk.exe)."
                 return
+            _log(f"baixando {info.get('version')} de {info.get('source')}")
             new_exe = self._download(info)
             self.status = "Instalando e reiniciando..."
             _swap_and_restart(new_exe)
+            _log(f"trocado para {info.get('version')}, reiniciando")
             # The new version waits for this process: make sure it really ends.
             threading.Timer(6.0, lambda: os._exit(0)).start()
             self._on_exit()
         except UpdateError as e:
             self.status = str(e)
+            _log(f"erro: {e}")
         except Exception as e:  # never crash the app because of an update
             self.status = f"Falha na atualização: {e}"
+            _log(f"falha: {e!r}")
         finally:
             self.working = False
 

@@ -4,7 +4,7 @@ import { api, DeviceInfo, RecentSession, Resolved, SavedConnection, UpdateInfo }
 import ProfileSetup from "../components/ProfileSetup";
 import AdminUsersPanel from "../components/AdminUsersPanel";
 import { ChangePasswordScreen, LoginScreen } from "../components/AccountGate";
-import { CardMenu, ConfirmDialog, InputDialog, PcDialogState } from "../components/PcDialogs";
+import { CardMenu, ConfirmDialog, InputDialog, MoveToFolderDialog, PcDialogState } from "../components/PcDialogs";
 import SettingsModal from "../components/SettingsModal";
 import UpdateButton from "../components/UpdateButton";
 import VisitorsPanel from "../components/VisitorsPanel";
@@ -157,6 +157,102 @@ export default function HomePage() {
   };
 
   const visible = tab === "Favoritos" ? connections.filter((c) => c.favorite) : connections;
+
+  // ---- folders in "Meus PCs" ----
+  const folders = Array.from(new Set(connections.map((c) => c.group || "").filter(Boolean))).sort((x, y) =>
+    x.localeCompare(y, "pt-BR")
+  );
+  const [collapsed, setCollapsed] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("sd_folders_closed") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const toggleFolder = (f: string) => {
+    setCollapsed((cur) => {
+      const next = cur.includes(f) ? cur.filter((x) => x !== f) : [...cur, f];
+      localStorage.setItem("sd_folders_closed", JSON.stringify(next));
+      return next;
+    });
+  };
+  const [dragOver, setDragOver] = useState<string | null>(null);
+  const moveTo = async (id: string, folder: string) => {
+    const pc = connections.find((c) => c.id === id);
+    if (!pc || (pc.group || "") === folder) return;
+    await api.updateConnection(id, { group: folder });
+    flash(folder ? `"${pc.name}" movido para a pasta ${folder}` : `"${pc.name}" tirado da pasta`);
+    refresh();
+  };
+  // Drop a PC card on a folder (or on "Sem pasta").
+  const dropTo = (folder: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes("application/x-sd-pc")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dragOver !== folder) setDragOver(folder);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOver(null);
+      const id = e.dataTransfer.getData("application/x-sd-pc");
+      if (id) void moveTo(id, folder);
+    },
+  });
+  const renderCard = (c: SavedConnection) => (
+                  <article
+                    key={c.id}
+                    className="sd-pc"
+                    onDoubleClick={() => connectSaved(c)}
+                    title="Dois cliques para conectar · arraste para uma pasta"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("application/x-sd-pc", c.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                  >
+                    <div
+                      className="sd-pc-thumb"
+                      style={{
+                        backgroundImage: c.thumb
+                          ? `url(/api/connections/${c.id}/thumb?v=${c.thumb})`
+                          : thumbGradient(c.name),
+                      }}
+                    />
+                    <span className={`sd-pc-dot ${c.online ? "online" : "offline"}`} title={c.online ? "Online" : "Offline"} />
+                    <button
+                      type="button"
+                      className={`sd-pc-star${c.favorite ? " on" : ""}`}
+                      title="Favorito"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFavorite(c);
+                      }}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
+                      {c.favorite ? "★" : "☆"}
+                    </button>
+                    <div className="sd-pc-footer">
+                      <span className="sd-pc-monitor">🖥</span>
+                      <div className="sd-pc-text" onClick={() => connectSaved(c)}>
+                        <strong>{c.name}</strong>
+                        <span>
+                          {c.peerIdFormatted || `${c.host}:${c.port}`}
+                          {c.route === "servidor" ? "" : " · direto"}
+                        </span>
+                      </div>
+                      <CardMenu
+                        onRename={() => setDialog({ kind: "rename", pc: c })}
+                        onPassword={() => setDialog({ kind: "password", pc: c })}
+                        onMove={() => setDialog({ kind: "move", pc: c })}
+                        onDelete={() => setDialog({ kind: "delete", pc: c })}
+                      />
+                    </div>
+                  </article>
+  );
 
   const connectRecent = (r: RecentSession) => {
     const saved = connections.find((c) => c.id === r.savedId);
@@ -426,48 +522,51 @@ export default function HomePage() {
                   : "Nenhum PC ainda. Digite um ID lá em cima e clique em → para conectar."}
               </p>
             ) : (
-              <div className="sd-pc-grid">
-                {visible.map((c) => (
-                  <article key={c.id} className="sd-pc" onDoubleClick={() => connectSaved(c)} title="Dois cliques para conectar">
-                    <div
-                      className="sd-pc-thumb"
-                      style={{
-                        backgroundImage: c.thumb
-                          ? `url(/api/connections/${c.id}/thumb?v=${c.thumb})`
-                          : thumbGradient(c.name),
-                      }}
-                    />
-                    <span className={`sd-pc-dot ${c.online ? "online" : "offline"}`} title={c.online ? "Online" : "Offline"} />
-                    <button
-                      type="button"
-                      className={`sd-pc-star${c.favorite ? " on" : ""}`}
-                      title="Favorito"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleFavorite(c);
-                      }}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                    >
-                      {c.favorite ? "★" : "☆"}
-                    </button>
-                    <div className="sd-pc-footer">
-                      <span className="sd-pc-monitor">🖥</span>
-                      <div className="sd-pc-text" onClick={() => connectSaved(c)}>
-                        <strong>{c.name}</strong>
-                        <span>
-                          {c.peerIdFormatted || `${c.host}:${c.port}`}
-                          {c.route === "servidor" ? "" : " · direto"}
-                        </span>
-                      </div>
-                      <CardMenu
-                        onRename={() => setDialog({ kind: "rename", pc: c })}
-                        onPassword={() => setDialog({ kind: "password", pc: c })}
-                        onDelete={() => setDialog({ kind: "delete", pc: c })}
-                      />
+              tab === "Favoritos" || folders.length === 0 ? (
+                <div className="sd-pc-grid" {...dropTo("")}>
+                  {visible.map(renderCard)}
+                </div>
+              ) : (
+                <>
+                  {folders.map((f) => {
+                    const items = visible.filter((c) => (c.group || "") === f);
+                    const closed = collapsed.includes(f);
+                    return (
+                      <section key={f} className={`sd-folder${dragOver === f ? " drop" : ""}`} {...dropTo(f)}>
+                        <div className="sd-folder-head">
+                          <button type="button" className="sd-folder-toggle" onClick={() => toggleFolder(f)}>
+                            <span className="sd-folder-caret">{closed ? "▸" : "▾"}</span>📁 {f}
+                            <span className="sd-muted"> ({items.length})</span>
+                          </button>
+                          <span className="sd-folder-actions">
+                            <button type="button" className="sd-link" onClick={() => setDialog({ kind: "renameFolder", folder: f })}>
+                              Renomear
+                            </button>
+                            <button
+                              type="button"
+                              className="sd-link"
+                              title="Os PCs voltam para fora da pasta (nada é apagado)"
+                              onClick={async () => {
+                                await api.renameGroup(f, "");
+                                refresh();
+                              }}
+                            >
+                              Desfazer pasta
+                            </button>
+                          </span>
+                        </div>
+                        {!closed && <div className="sd-pc-grid">{items.map(renderCard)}</div>}
+                      </section>
+                    );
+                  })}
+                  <section className={`sd-folder loose${dragOver === "" ? " drop" : ""}`} {...dropTo("")}>
+                    <div className="sd-folder-head">
+                      <span className="sd-muted">Sem pasta</span>
                     </div>
-                  </article>
-                ))}
-              </div>
+                    <div className="sd-pc-grid">{visible.filter((c) => !c.group).map(renderCard)}</div>
+                  </section>
+                </>
+              )
             )}
           </>
         )}
@@ -533,6 +632,34 @@ export default function HomePage() {
           onConfirm={async (pwd) => {
             await api.updateConnection(dialog.pc.id, { password: pwd });
             setDialog(null);
+            refresh();
+          }}
+        />
+      )}
+      {dialog?.kind === "move" && (
+        <MoveToFolderDialog
+          pc={dialog.pc}
+          folders={folders}
+          onCancel={() => setDialog(null)}
+          onPick={async (folder) => {
+            const pc = dialog.pc;
+            setDialog(null);
+            await moveTo(pc.id, folder);
+          }}
+        />
+      )}
+      {dialog?.kind === "renameFolder" && (
+        <InputDialog
+          title="Renomear pasta"
+          label="Nome da pasta"
+          initial={dialog.folder}
+          confirmText="Salvar"
+          onCancel={() => setDialog(null)}
+          onConfirm={async (name) => {
+            const old = dialog.folder;
+            setDialog(null);
+            await api.renameGroup(old, name.trim());
+            setCollapsed((cur) => cur.filter((x) => x !== old));
             refresh();
           }}
         />

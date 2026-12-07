@@ -167,6 +167,7 @@ def main() -> int:
 
             app = DesktopApp(url(port), start_hidden=background, on_quit=stop_server)
             api_server.on_show_window = app.show
+            api_server.on_toggle_fullscreen = app.toggle_fullscreen
             api_server.on_notify = app.notify
             api_server.on_exit_app = app.quit
             app.run()  # blocks until "Sair"

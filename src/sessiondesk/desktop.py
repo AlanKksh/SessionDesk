@@ -68,6 +68,16 @@ class DesktopApp:
             pass
         self._on_quit()
 
+    def toggle_fullscreen(self) -> bool:
+        """Real full screen for the window (used by the remote viewer)."""
+        try:
+            if self._window:
+                self._window.toggle_fullscreen()
+                return True
+        except Exception:
+            pass
+        return False
+
     def notify(self, title: str, message: str) -> None:
         """Balloon near the clock (e.g. "Fulano connected to this session")."""
         try:

@@ -164,6 +164,7 @@ const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.strin
 
 export const api = {
   account: () => request<AccountInfo>("/api/account"),
+  toggleFullscreen: () => request<{ ok: boolean }>("/api/window/fullscreen", post({})),
   login: (user: string, password: string, server?: string) =>
     request<AccountInfo>("/api/account/login", post({ user, password, server: server || null })),
   changeAccountPassword: (old: string, next: string) =>

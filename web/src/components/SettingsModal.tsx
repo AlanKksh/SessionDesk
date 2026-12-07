@@ -20,6 +20,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
   const [allowDirect, setAllowDirect] = useState(false);
   const [agentOn, setAgentOn] = useState(false);
   const [adminOn, setAdminOn] = useState(false);
+  const [savedAdmin, setSavedAdmin] = useState(false);
   const [admin, setAdmin] = useState<AdminAccess | null>(null);
   const [adminMsg, setAdminMsg] = useState("");
   const [agentInfo, setAgentInfo] = useState<{ pipe: string; hotkey: string; error: string } | null>(null);
@@ -43,6 +44,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
       setAllowDirect(!!c.device.allowDirect);
       setAgentOn(!!c.device.agent?.enabled);
       setAdminOn(!!c.device.adminAccess);
+      setSavedAdmin(!!c.device.adminAccess);
       setAgentInfo(c.device.agent || null);
     });
   }, [open]);
@@ -84,9 +86,11 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
         ? "Instalado. Iniciando o serviço nesta sessão..."
         : adminOn && admin.active
           ? "Ativo: quem conecta com controle pode usar janelas de administrador, o UAC e a tela de bloqueio."
-          : adminOn
-            ? "Pronto. Passa a valer na próxima conexão (ou em alguns segundos)."
-            : "Serviço instalado. Marque a opção para usar nesta conta.";
+          : adminOn && !savedAdmin
+            ? "Instalado. Clique em Salvar para ligar nesta conta."
+            : adminOn
+              ? "Ligado. Passa a valer quando alguém conectar (feche e abra a aba da sessão se já estava conectado)."
+              : "Serviço instalado. Marque a opção e clique em Salvar para usar nesta conta.";
 
   const save = async () => {
     setError("");

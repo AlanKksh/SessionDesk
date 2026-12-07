@@ -879,6 +879,48 @@ body {
 }
 
 /* ---- PC cards (bottom) ---- */
+.sd-folder {
+  margin-bottom: 14px;
+  padding: 4px 6px 8px;
+  border: 1px dashed transparent;
+  border-radius: 8px;
+}
+.sd-folder.drop {
+  border-color: #e04040;
+  background: rgba(224, 64, 64, 0.06);
+}
+.sd-folder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 2px 0 8px;
+  font-size: 14px;
+}
+.sd-folder-toggle {
+  border: none;
+  background: transparent;
+  color: #ddd;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.sd-folder-caret {
+  display: inline-block;
+  width: 16px;
+  color: #999;
+}
+.sd-folder-actions {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+}
+.sd-folder-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
 .sd-pc-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));

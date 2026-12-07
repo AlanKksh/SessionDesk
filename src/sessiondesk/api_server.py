@@ -279,6 +279,13 @@ relay_client.get_pin = _pin_get
 relay_client.save_pin = _pin_save
 
 
+def _min_access_len() -> int:
+    """Session access password: 8+ characters, or 4+ in a notebook user's fixed account
+    (the owner wants a simple code like 1234 there; the server still requires an account
+    and blocks repeated wrong guesses)."""
+    return 4 if _cfg.account_fixed else 8
+
+
 def _account_payload() -> dict[str, Any]:
     return {
         "loggedIn": bool(_cfg.account_token),
@@ -286,6 +293,8 @@ def _account_payload() -> dict[str, Any]:
         "name": _cfg.account_name,
         "admin": _cfg.account_admin,
         "mustChange": _cfg.account_must_change,
+        "fixed": _cfg.account_fixed,
+        "minAccessPassword": _min_access_len(),
         "server": _cfg.relay_server,
         "serverPinned": bool(_cfg.relay_fingerprint),
     }
@@ -297,6 +306,7 @@ def _store_login(r: dict) -> None:
         _cfg.account_name = r.get("name", "")
         _cfg.account_admin = bool(r.get("admin"))
         _cfg.account_must_change = bool(r.get("must_change"))
+        _cfg.account_fixed = bool(r.get("fixed"))
         if r.get("token"):
             _cfg.account_token = r["token"]
         if not _cfg.profile_done and _cfg.account_name:
@@ -591,8 +601,8 @@ def create_app() -> FastAPI:
             _cfg.listen_port = body.listenPort
         if body.password is not None and body.password.strip() and body.password.strip() != _cfg.password:
             pwd = body.password.strip()
-            if len(pwd) < 8:
-                raise HTTPException(400, "A senha de acesso precisa ter pelo menos 8 caracteres.")
+            if len(pwd) < _min_access_len():
+                raise HTTPException(400, f"A senha de acesso precisa ter pelo menos {_min_access_len()} caracteres.")
             _cfg.set_password(pwd)
         if body.allowIncoming is not None:
             _cfg.allow_incoming = body.allowIncoming
@@ -653,6 +663,7 @@ def create_app() -> FastAPI:
         with _cfg_lock:
             _cfg.account_token = ""
             _cfg.account_admin = False
+            _cfg.account_fixed = False
             save_config(_cfg)
         _apply_config_change(old)
         return _account_payload()
@@ -685,8 +696,8 @@ def create_app() -> FastAPI:
             raise HTTPException(400, "Informe seu nome.")
         pwd = body.password.strip()
         if pwd or not _cfg.profile_done:
-            if len(pwd) < 8:
-                raise HTTPException(400, "A senha de acesso precisa ter pelo menos 8 caracteres.")
+            if len(pwd) < _min_access_len():
+                raise HTTPException(400, f"A senha de acesso precisa ter pelo menos {_min_access_len()} caracteres.")
         with _cfg_lock:
             _cfg.operator_name = name[:60]
             _cfg.profile_role = body.role.strip()[:60]

@@ -299,6 +299,7 @@ body {
 
 .viewer-stage {
   flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -311,8 +312,11 @@ body {
 }
 
 .viewer-stage canvas {
-  max-width: 100%;
-  max-height: calc(100vh - 48px);
+  /* fills the area; the picture keeps its proportion (object-fit) and also grows
+     when the remote screen is smaller than this window */
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   user-select: none;
   outline: none;
 }
@@ -1189,4 +1193,30 @@ body {
   left: 0;
   right: 0;
   z-index: 50;
+}
+
+/* ---- remote viewer: full screen and fill ---- */
+.viewer-toolbar-right {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.viewer-toolbar-right .ad-btn.active {
+  border-color: #e04040;
+}
+.viewer-stage canvas.stretch {
+  object-fit: fill;
+}
+.viewer-shell.full .viewer-toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  transform: translateY(-100%);
+  transition: transform 0.15s ease;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+.viewer-shell.full.show-bar .viewer-toolbar {
+  transform: none;
 }

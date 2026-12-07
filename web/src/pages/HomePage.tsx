@@ -1,5 +1,5 @@
+import { TabStrip, useSessions } from "../components/SessionTabs";
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { api, DeviceInfo, RecentSession, Resolved, SavedConnection, UpdateInfo } from "../api/client";
 import ProfileSetup from "../components/ProfileSetup";
 import AdminUsersPanel from "../components/AdminUsersPanel";
@@ -28,7 +28,7 @@ type Tab = (typeof TABS)[number];
 type PendingConnect = { resolved: Resolved; label: string };
 
 export default function HomePage() {
-  const navigate = useNavigate();
+  const sessionsCtx = useSessions();
   const [tab, setTab] = useState<Tab>("Início");
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   const [connections, setConnections] = useState<SavedConnection[]>([]);
@@ -70,7 +70,7 @@ export default function HomePage() {
     setTimeout(() => setToast(""), 2500);
   };
 
-  const openViewer = (state: ViewerTarget) => navigate("/viewer", { state });
+  const openViewer = (state: ViewerTarget) => sessionsCtx.open(state);
 
   const connectSaved = (c: SavedConnection) => {
     if (c.hasPassword) {
@@ -210,6 +210,7 @@ export default function HomePage() {
 
   return (
     <div className="sd-app">
+      <TabStrip />
       {/* ---------- top bar ---------- */}
       <div className="sd-topbar">
         <div className="sd-brand">

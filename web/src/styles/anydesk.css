@@ -1228,6 +1228,40 @@ body {
 .sd-tab-pane > .sd-app {
   min-height: 100vh;
 }
+.viewer-audio {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+  padding: 0 8px 0 2px;
+  height: 34px;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+}
+.viewer-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #ddd;
+  cursor: pointer;
+}
+.viewer-audio-btn:hover {
+  background: #2f2f2f;
+  color: #fff;
+}
+.viewer-audio-btn.muted {
+  color: #e05555;
+}
+.viewer-audio input[type="range"] {
+  width: 80px;
+  accent-color: #e04040;
+  cursor: pointer;
+}
 .viewer-agent-badge {
   margin-left: 10px;
   padding: 3px 10px;

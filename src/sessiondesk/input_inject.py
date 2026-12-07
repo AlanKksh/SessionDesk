@@ -53,8 +53,42 @@ def _send(inputs):
         raise RuntimeError("SendInput failed")
 
 
+MOUSEEVENTF_VIRTUALDESK = 0x4000
+MOUSEEVENTF_ABSOLUTE = 0x8000
+SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 76, 77, 78, 79
+
+
 def move_cursor(x: int, y: int) -> None:
-    user32.SetCursorPos(int(x), int(y))
+    """A real mouse movement (SendInput), not SetCursorPos: SetCursorPos only
+    "teleports" the pointer, so drags (taskbar icons, tabs, windows) were not seen.
+    x/y are virtual-desktop pixels; SendInput wants 0..65535 over the whole desktop."""
+    vx = user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
+    vy = user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+    vw = user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
+    vh = user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
+    if vw <= 1 or vh <= 1:
+        user32.SetCursorPos(int(x), int(y))
+        return
+    # Windows turns it back into pixel = floor(a * size / 65536): round up to hit exactly.
+    ax = min(65535, -(-(int(x) - vx) * 65536 // vw))
+    ay = min(65535, -(-(int(y) - vy) * 65536 // vh))
+    inp = INPUT(
+        type=INPUT_MOUSE,
+        u=INPUT_UNION(
+            mi=MOUSEINPUT(
+                dx=ax,
+                dy=ay,
+                mouseData=0,
+                dwFlags=MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                time=0,
+                dwExtraInfo=None,
+            )
+        ),
+    )
+    try:
+        _send([inp])
+    except RuntimeError:
+        user32.SetCursorPos(int(x), int(y))
 
 
 def mouse_button(button: int, down: bool) -> None:

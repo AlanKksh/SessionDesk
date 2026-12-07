@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { ViewerTarget } from "../pages/ViewerPage";
 
 /**
@@ -14,6 +14,8 @@ type Ctx = {
   close: (key: string) => void;
   activate: (key: string) => void;
   setLabel: (key: string, label: string) => void;
+  /** Moves a tab to the place of another one (drag and drop, like Chrome). */
+  move: (key: string, toKey: string) => void;
 };
 
 const SessionsContext = createContext<Ctx | null>(null);
@@ -56,9 +58,21 @@ export function SessionsProvider({ children }: { children: React.ReactNode }) {
     setSessions((list) => list.map((s) => (s.key === key && s.label !== label ? { ...s, label } : s)));
   }, []);
 
+  const move = useCallback((key: string, toKey: string) => {
+    setSessions((list) => {
+      const from = list.findIndex((s) => s.key === key);
+      const to = list.findIndex((s) => s.key === toKey);
+      if (from < 0 || to < 0 || from === to) return list;
+      const next = [...list];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
+      return next;
+    });
+  }, []);
+
   const value = useMemo(
-    () => ({ sessions, active, open, close, activate: setActive, setLabel }),
-    [sessions, active, open, close, setLabel]
+    () => ({ sessions, active, open, close, activate: setActive, setLabel, move }),
+    [sessions, active, open, close, setLabel, move]
   );
   return <SessionsContext.Provider value={value}>{children}</SessionsContext.Provider>;
 }
@@ -71,7 +85,10 @@ export function useSessions(): Ctx {
 
 /** Tab strip shown on the home screen and on top of every session. */
 export function TabStrip() {
-  const { sessions, active, activate, close } = useSessions();
+  const { sessions, active, activate, close, move } = useSessions();
+  // Tab being dragged: the others make room as it passes over them (live, like Chrome).
+  const dragging = useRef<string | null>(null);
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
   return (
     <div className="sd-tabstrip" role="tablist">
       <button
@@ -88,7 +105,32 @@ export function TabStrip() {
         <div
           key={s.key}
           role="tab"
-          className={`sd-tabstrip-tab${active === s.key ? " active" : ""}`}
+          className={`sd-tabstrip-tab${active === s.key ? " active" : ""}${draggingKey === s.key ? " dragging" : ""}`}
+          draggable
+          onDragStart={(e) => {
+            dragging.current = s.key;
+            setDraggingKey(s.key);
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", s.label);
+          }}
+          onDragOver={(e) => {
+            const from = dragging.current;
+            if (!from) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            if (from === s.key) return;
+            // Swap only after crossing the middle of the other tab (no flicker).
+            const rect = e.currentTarget.getBoundingClientRect();
+            const fromIdx = sessions.findIndex((x) => x.key === from);
+            const toIdx = sessions.findIndex((x) => x.key === s.key);
+            const pastMiddle = e.clientX > rect.left + rect.width / 2;
+            if ((fromIdx < toIdx && pastMiddle) || (fromIdx > toIdx && !pastMiddle)) move(from, s.key);
+          }}
+          onDrop={(e) => e.preventDefault()}
+          onDragEnd={() => {
+            dragging.current = null;
+            setDraggingKey(null);
+          }}
           onClick={() => activate(s.key)}
           onAuxClick={(e) => e.button === 1 && close(s.key)}
           title={s.label}

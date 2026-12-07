@@ -29,6 +29,7 @@ from sessiondesk.config_store import (
     save_config,
 )
 from sessiondesk.host_server import ConnectedClient, HostServer
+from sessiondesk import agent_channel
 from sessiondesk.clipboard import ClipboardSync
 from sessiondesk.protocol import MsgType
 from sessiondesk.secure_channel import AuthError, client_handshake
@@ -346,6 +347,23 @@ def _token_ok(value: Optional[str]) -> bool:
     return bool(value) and hmac.compare_digest(str(value), _cfg.ui_token)
 
 
+_agent_pipe = agent_channel.AgentPipeServer()
+
+
+def _agent_emergency_off() -> None:
+    """Ctrl+Alt+F12: the agent channel goes off at once and stays off."""
+    if not _agent_pipe.enabled:
+        return
+    _agent_pipe.set_enabled(False)
+    _cfg.agent_enabled = False
+    _save()
+    if on_notify:
+        try:
+            on_notify("SessionDesk", f"Canal do assistente DESLIGADO ({agent_channel.HOTKEY_TEXT}).")
+        except Exception:
+            pass
+
+
 def _device_payload() -> dict[str, Any]:
     cid = _cfg.connection_id()
     return {
@@ -356,6 +374,12 @@ def _device_payload() -> dict[str, Any]:
         "port": _cfg.listen_port,
         "allowIncoming": _cfg.allow_incoming,
         "allowDirect": _cfg.allow_direct,
+        "agent": {
+            "enabled": _agent_pipe.enabled,
+            "pipe": agent_channel.pipe_name(),
+            "hotkey": agent_channel.HOTKEY_TEXT,
+            "error": _agent_pipe.error,
+        },
         "account": _account_payload(),
         "unattendedAccess": _cfg.unattended_access,
         "autostart": _cfg.autostart,
@@ -385,6 +409,7 @@ class ConfigUpdate(BaseModel):
     relayServer: Optional[str] = None
     defaultControl: Optional[bool] = None
     allowDirect: Optional[bool] = None
+    agentEnabled: Optional[bool] = None
     regenerateId: bool = False
 
 
@@ -522,6 +547,9 @@ async def lifespan(_app: FastAPI):
 
     _updater = Updater(lambda: _cfg.relay_server, lambda: _client_count > 0, exit_app)
     _updater.start_auto()
+    agent_channel.start_emergency_hotkey(_agent_emergency_off)
+    if _cfg.agent_enabled:
+        _agent_pipe.set_enabled(True)
 
     stop_refresh = threading.Event()
 
@@ -544,6 +572,7 @@ async def lifespan(_app: FastAPI):
     yield
     stop_refresh.set()
     _updater.stop()
+    _agent_pipe.set_enabled(False)
     if _host:
         _host.stop()
 
@@ -623,6 +652,9 @@ def create_app() -> FastAPI:
             _cfg.default_control = body.defaultControl
         if body.allowDirect is not None:
             _cfg.allow_direct = body.allowDirect
+        if body.agentEnabled is not None:
+            _cfg.agent_enabled = body.agentEnabled
+            _agent_pipe.set_enabled(body.agentEnabled)
         _save()
         _apply_config_change(old)
         autostart.set_autostart(_cfg.autostart)
@@ -1003,6 +1035,7 @@ def create_app() -> FastAPI:
         stop = threading.Event()
         sock: Optional[socket.socket] = None
         clip: Optional[ClipboardSync] = None
+        agent_s: Optional[agent_channel.AgentSession] = None
 
         try:
             hello = await websocket.receive_text()
@@ -1071,13 +1104,27 @@ def create_app() -> FastAPI:
             except Exception:
                 clip = None
 
+            # The local assistant (if switched on) works on this same session.
+            def agent_acting() -> None:
+                asyncio.run_coroutine_threadsafe(websocket.send_json({"type": "agent"}), loop)
+
+            agent_s = agent_channel.AgentSession(
+                str(params.get("tabKey") or f"s{id(websocket)}"), chan, agent_acting
+            )
+            agent_s.name = peer_id or f"{host}:{port}"
+            agent_channel.registry.add(agent_s)
+
             async def recv_inputs() -> None:
                 while not stop.is_set():
                     try:
                         raw = await websocket.receive_text()
                         data = json.loads(raw)
+                        if data.get("type") == "active":
+                            agent_s.active = bool(data.get("active"))
+                            continue
                         if data.get("type") != "input":
                             continue
+                        agent_channel.note_local_input()
                         kind = data.get("kind")
                         buf = b""
                         if kind == "move":
@@ -1121,9 +1168,11 @@ def create_app() -> FastAPI:
                         msg_type, payload = await loop.run_in_executor(None, chan.recv)
                         if msg_type == MsgType.TILES:
                             # Changed squares only, raw bytes to the screen (no base64).
+                            agent_s.on_tiles(payload)
                             await websocket.send_bytes(payload)
                         elif msg_type == MsgType.SCREEN_INFO:
                             w, h, fw, fh = struct.unpack(">IIII", payload)
+                            agent_s.on_screen_info(w, h, fw, fh)
                             await websocket.send_json(
                                 {"type": "ready" if not ready_sent else "screen",
                                  "width": w, "height": h, "frameWidth": fw, "frameHeight": fh}
@@ -1132,6 +1181,10 @@ def create_app() -> FastAPI:
                         elif msg_type == MsgType.PERMS:
                             info = json.loads(payload.decode("utf-8"))
                             host_info = info.get("host") if isinstance(info.get("host"), dict) else {}
+                            agent_s.control = bool(info.get("control"))
+                            if host_info:
+                                agent_s.name = str(host_info.get("name") or agent_s.name)
+                                agent_s.session = str(host_info.get("session") or "")
                             if not recorded:
                                 recorded = True
                                 await loop.run_in_executor(
@@ -1183,6 +1236,8 @@ def create_app() -> FastAPI:
             stop.set()
             if clip is not None:
                 clip.stop()
+            if agent_s is not None:
+                agent_channel.registry.remove(agent_s.key)
             if sock:
                 try:
                     sock.close()

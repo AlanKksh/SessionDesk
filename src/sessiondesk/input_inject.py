@@ -145,6 +145,33 @@ def key_event(vk: int, down: bool) -> None:
     _send([inp])
 
 
+KEYEVENTF_UNICODE = 0x0004
+
+
+def type_text(text: str) -> None:
+    """Types text as characters (KEYEVENTF_UNICODE): dots, accents, ç, emoji arrive
+    exactly as written whatever the keyboard layout of either PC."""
+    batch = []
+    for ch in text:
+        if ch == "\r":
+            continue
+        if ch in ("\n", "\t"):
+            vk = 0x0D if ch == "\n" else 0x09
+            for flags in (0, KEYEVENTF_KEYUP):
+                batch.append(INPUT(type=INPUT_KEYBOARD, u=INPUT_UNION(ki=KEYBDINPUT(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=None))))
+            continue
+        units = ch.encode("utf-16-le")
+        for i in range(0, len(units), 2):  # emoji = 2 UTF-16 units
+            code = int.from_bytes(units[i : i + 2], "little")
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                batch.append(INPUT(type=INPUT_KEYBOARD, u=INPUT_UNION(ki=KEYBDINPUT(wVk=0, wScan=code, dwFlags=flags, time=0, dwExtraInfo=None))))
+        if len(batch) >= 200:
+            _send(batch)
+            batch = []
+    if batch:
+        _send(batch)
+
+
 def apply_input_payload(payload: bytes, remote_w: int, remote_h: int, left: int = 0, top: int = 0) -> None:
     """x/y arrive relative to the whole desktop image; left/top = virtual screen origin."""
     if len(payload) < 1:
@@ -172,3 +199,5 @@ def apply_input_payload(payload: bytes, remote_w: int, remote_h: int, left: int 
     elif kind == 4 and len(payload) >= 4:
         vk, down = struct.unpack(">HB", payload[1:4])
         key_event(vk, down)
+    elif kind == 5 and len(payload) > 1:
+        type_text(payload[1:].decode("utf-8", "replace")[:5000])

@@ -29,6 +29,8 @@ export type AccountInfo = {
   name: string;
   admin: boolean;
   mustChange: boolean;
+  fixed?: boolean;
+  minAccessPassword?: number;
   server: string;
   serverPinned: boolean;
 };

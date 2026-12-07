@@ -90,6 +90,7 @@ class AppConfig:
     account_token: str = ""
     account_admin: bool = False
     account_must_change: bool = False
+    account_fixed: bool = False  # notebook user's fixed account: short session password allowed
     relay_fingerprint: str = ""  # pinned TLS certificate of the server
     allow_direct: bool = False  # direct IP:port access without account (off = safer)
     saved_connections: List[SavedConnection] = field(default_factory=list)
@@ -225,6 +226,7 @@ def load_config() -> AppConfig:
         account_token=data.get("account_token", ""),
         account_admin=bool(data.get("account_admin", False)),
         account_must_change=bool(data.get("account_must_change", False)),
+        account_fixed=bool(data.get("account_fixed", False)),
         relay_fingerprint=data.get("relay_fingerprint", ""),
         allow_direct=bool(data.get("allow_direct", False)),
         saved_connections=[_conn_from_dict(c) for c in data.get("saved_connections", [])],

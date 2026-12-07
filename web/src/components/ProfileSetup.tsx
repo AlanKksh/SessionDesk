@@ -16,6 +16,7 @@ export default function ProfileSetup({
   onCancel?: () => void;
 }) {
   const first = !device.profileDone;
+  const minPw = device.account?.minAccessPassword ?? 8;
   const [name, setName] = useState(device.profileDone ? device.profileName || "" : "");
   const [role, setRole] = useState(device.profileRole || "");
   const [contact, setContact] = useState(device.profileContact || "");
@@ -31,7 +32,7 @@ export default function ProfileSetup({
     setError("");
     if (name.trim().length < 2) return setError("Informe seu nome.");
     if (first || password) {
-      if (password.length < 8) return setError("A senha de acesso precisa ter pelo menos 8 caracteres.");
+      if (password.length < minPw) return setError(`A senha de acesso precisa ter pelo menos ${minPw} caracteres.`);
       if (password !== password2) return setError("As duas senhas não são iguais.");
     }
     setSaving(true);
@@ -84,7 +85,7 @@ export default function ProfileSetup({
 
       <h3 className="sd-profile-sub">{first ? "Senha de acesso a esta sessão *" : "Trocar senha de acesso (deixe vazio para manter)"}</h3>
       <p className="sd-muted">
-        Quem quiser acessar esta sessão do Windows vai precisar do seu ID <b>e</b> desta senha. Mínimo 8 caracteres.
+        Quem quiser acessar esta sessão do Windows vai precisar do seu ID <b>e</b> desta senha. Mínimo {minPw} caracteres.
       </p>
       <div className="sd-profile-grid">
         <div className="ad-form-row">

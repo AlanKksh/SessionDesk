@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
 import { api } from "../api/client";
+import { TabStrip, useSessions } from "../components/SessionTabs";
 import UpdateButton from "../components/UpdateButton";
 
 export type ViewerTarget = {
@@ -14,9 +14,16 @@ export type ViewerTarget = {
 
 type Pos = { x: number; y: number };
 
-export default function ViewerPage() {
-  // Password comes in router state (memory), never in the URL/history.
-  const target = (useLocation().state || null) as ViewerTarget | null;
+export default function ViewerPage({
+  sessionKey,
+  target,
+  active,
+}: {
+  sessionKey: string;
+  target: ViewerTarget | null; // password stays in memory, never in the URL/history
+  active: boolean;
+}) {
+  const sessions = useSessions();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -32,7 +39,6 @@ export default function ViewerPage() {
   const [notice, setNotice] = useState("");
   const pressedKeys = useRef<Set<number>>(new Set());
   const [status, setStatus] = useState("Conectando...");
-  const [fps, setFps] = useState(0);
   const frameCount = useRef(0);
   // Full screen: no toolbar (it slides in when the mouse touches the top edge).
   const isFullNow = () => window.innerWidth >= screen.width && window.innerHeight >= screen.height;
@@ -116,13 +122,6 @@ export default function ViewerPage() {
     }
   }, []);
 
-  useEffect(() => {
-    const t = setInterval(() => {
-      setFps(frameCount.current);
-      frameCount.current = 0;
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
 
   useEffect(() => {
     const hasRoute = (target?.host && target.port) || target?.peerId || target?.connectionId;
@@ -159,6 +158,7 @@ export default function ViewerPage() {
         }
         const msg = JSON.parse(ev.data);
         if (msg.type === "ready" || msg.type === "screen") {
+          setStatus("");
           remoteRef.current = { w: msg.width, h: msg.height };
           const canvas = canvasRef.current;
           if (canvas && (canvas.width !== msg.frameWidth || canvas.height !== msg.frameHeight)) {
@@ -167,14 +167,18 @@ export default function ViewerPage() {
           }
           if (msg.type === "ready") {
             retry = 0;
-            setStatus("Conectado (criptografado)");
+            setStatus("Conectado");
             shellRef.current?.focus();
           }
         } else if (msg.type === "perms") {
           controlRef.current = !!msg.control;
           setControl(!!msg.control);
           setNotice(msg.notice || "");
-          if (msg.host?.name) setHostLabel(`${msg.host.name}${msg.host.session ? ` — ${msg.host.session}` : ""}`);
+          if (msg.host?.name) {
+            const label = `${msg.host.name}${msg.host.session ? ` — ${msg.host.session}` : ""}`;
+            setHostLabel(label);
+            sessions.setLabel(sessionKey, msg.host.session || msg.host.name);
+          }
         } else if (msg.type === "error") {
           if (msg.fatal || msg.message === "invalid_params") {
             fatal = true; // wrong password / blocked / version: do not keep retrying
@@ -222,6 +226,16 @@ export default function ViewerPage() {
       save();
     };
   }, [target]);
+
+  // Switching tabs: the shown session gets the keyboard; a hidden one releases
+  // any key still held so nothing stays "pressed" on that remote PC.
+  useEffect(() => {
+    if (active) shellRef.current?.focus();
+    else {
+      for (const vk of pressedKeys.current) send({ kind: "key", vk, down: false });
+      pressedKeys.current.clear();
+    }
+  }, [active, send]);
 
   const releaseAllKeys = useCallback(() => {
     for (const vk of pressedKeys.current) send({ kind: "key", vk, down: false });
@@ -326,20 +340,25 @@ export default function ViewerPage() {
       onMouseMove={(e) => {
         if (!full) return;
         if (e.clientY <= 4) setShowBar(true);
-        else if (showBar && e.clientY > 64) setShowBar(false);
+        else if (showBar && e.clientY > 110) setShowBar(false);
       }}
       onKeyDown={(e) => onKey(e, true)}
       onKeyUp={(e) => onKey(e, false)}
     >
+      <div className="viewer-top">
+      <TabStrip />
       <div className="viewer-toolbar">
-        <Link to="/" className="ad-btn secondary">
+        <button
+          type="button"
+          className="ad-btn secondary"
+          onClick={() => sessions.activate("home")}
+          title="Ir para Início (esta sessão continua conectada na aba dela)"
+        >
           Voltar
-        </Link>
+        </button>
         <strong>{hostLabel || target?.name || target?.peerId || (target ? `${target.host}:${target.port}` : "SessionDesk")}</strong>
-        <span style={{ color: "#aaa", fontSize: 13 }}>
-          {status}
-          {status.startsWith("Conectado") ? ` · ${fps} atualizações/s` : ""}
-        </span>
+        {/* only something worth saying: connecting, reconnecting or an error */}
+        {status && status !== "Conectado" && <span style={{ color: "#aaa", fontSize: 13 }}>{status}</span>}
         {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
         {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
         <span className="viewer-toolbar-right">
@@ -355,6 +374,7 @@ export default function ViewerPage() {
             {full ? "Sair da tela cheia" : "Tela cheia"}
           </button>
         </span>
+      </div>
       </div>
       {notice && <div className="viewer-notice">⚠ {notice}</div>}
       <div className="viewer-stage interactive" onContextMenu={(e) => e.preventDefault()}>

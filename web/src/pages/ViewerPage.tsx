@@ -52,6 +52,10 @@ export default function ViewerPage({
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const player = useRef<RemoteAudio | null>(null);
+  // What the other PC says about its sound, and whether sound is arriving now.
+  const [audioInfo, setAudioInfo] = useState<{ device: string; error: string } | null>(null);
+  const [hearing, setHearing] = useState(false);
+  const lastSound = useRef(0);
   if (!player.current) player.current = new RemoteAudio();
   const agentTimer = useRef<number | undefined>(undefined);
   const activeRef = useRef(active);
@@ -178,6 +182,7 @@ export default function ViewerPage({
           const kind = new Uint8Array(data, 0, 1)[0];
           if (kind === 2) {
             if (!mutedRef.current) player.current?.play(data, 1);
+            lastSound.current = Date.now();
             return;
           }
           queue.current.push(data.slice(1)); // kind 1: screen squares
@@ -207,6 +212,8 @@ export default function ViewerPage({
             setHostLabel(label);
             sessions.setLabel(sessionKey, msg.host.session || msg.host.name);
           }
+        } else if (msg.type === "audioStatus") {
+          setAudioInfo({ device: msg.device || "", error: msg.error || "" });
         } else if (msg.type === "agent") {
           setAgentActing(true);
           window.clearTimeout(agentTimer.current);
@@ -413,6 +420,19 @@ export default function ViewerPage({
     };
   }, []);
 
+  useEffect(() => {
+    const t = window.setInterval(() => setHearing(Date.now() - lastSound.current < 700), 300);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const audioTitle = muted
+    ? "Som desta sessão: mudo (clique para ouvir)"
+    : audioInfo?.error
+      ? `Sem som: ${audioInfo.error}`
+      : audioInfo === null
+        ? "Som desta sessão: aguardando o outro PC (ele precisa da versão 0.4.21 ou mais nova)"
+        : `Som de "${audioInfo.device}" no outro PC — ${hearing ? "tocando" : "nada tocando agora"} — volume ${volume}%`;
+
   const toggleMute = () => {
     player.current?.unlock();
     setMuted((m) => !m);
@@ -470,7 +490,10 @@ export default function ViewerPage({
         {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
         {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
         <span className="viewer-toolbar-right">
-          <span className="viewer-audio" title={muted ? "Som desta sessão: mudo" : `Som desta sessão: ${volume}%`}>
+          <span
+            className={`viewer-audio${hearing && !muted ? " hearing" : ""}${audioInfo?.error && !muted ? " problem" : ""}`}
+            title={audioTitle}
+          >
             <button
               type="button"
               className={`viewer-audio-btn${muted ? " muted" : ""}`}

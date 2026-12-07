@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from sessiondesk.capture import TILE, ScreenCapturer, changed_tiles
+from sessiondesk.clipboard import ClipboardSync
 from sessiondesk.input_inject import apply_input_payload
 from sessiondesk.netutil import bind_exclusive, enable_keepalive
 from sessiondesk.protocol import MsgType, pack_message
@@ -177,6 +178,9 @@ class HostServer:
         # for the next scheduled frame, so the result of an action shows sooner.
         self._kick = threading.Event()
         self._guard = LoginGuard()
+        # Shared Ctrl+C / Ctrl+V with visitors that may control this PC.
+        self._clip: Optional[ClipboardSync] = None
+        self._clip_lock = threading.Lock()
         # owner's profile, shown to visitors (name, session name, role)
         self.profile_info: dict = {}
         self.session_issue = ""  # "" | "disconnected" | "unavailable"
@@ -219,6 +223,10 @@ class HostServer:
                     p.chan.send(MsgType.PERMS, json.dumps(self._perms(control)).encode())
             except OSError:
                 pass
+        if control and not blocked:
+            self._clip_start()
+        else:
+            self._clip_stop_if_idle()
         self._publish_clients()
 
     def _perms(self, control: bool) -> dict:
@@ -338,6 +346,34 @@ class HostServer:
             pass
         threading.Thread(target=self._accept_client, args=(conn, label, origin, account), daemon=True).start()
 
+    # ------------------------------------------------------------ clipboard
+    def _clip_start(self) -> None:
+        with self._clip_lock:
+            if self._clip is None:
+                try:
+                    self._clip = ClipboardSync(self._clip_send).start()
+                except Exception:
+                    self._clip = None
+
+    def _clip_stop_if_idle(self) -> None:
+        with self._peers_lock:
+            busy = any(p.control for p in self._peers)
+        with self._clip_lock:
+            if not busy and self._clip is not None:
+                self._clip.stop()
+                self._clip = None
+
+    def _clip_send(self, text: str) -> None:
+        """Something was copied on this PC: give it to the visitors in control."""
+        payload = json.dumps({"text": text}, ensure_ascii=False).encode("utf-8")
+        with self._peers_lock:
+            peers = [p for p in self._peers if p.control]
+        for p in peers:
+            try:
+                p.chan.send(MsgType.CLIPBOARD, payload)
+            except OSError:
+                pass
+
     # ------------------------------------------------------------ login
     def _login(self, conn: socket.socket, origin: str) -> Optional[tuple[SecureChannel, dict]]:
         retry = self._guard.retry_after(origin)
@@ -446,6 +482,8 @@ class HostServer:
             except Exception:
                 pass
         threading.Thread(target=self._peer_sender, args=(peer,), daemon=True).start()
+        if peer.control:
+            self._clip_start()
         try:
             while not self._stop.is_set() and not peer.stop.is_set():
                 try:
@@ -457,6 +495,18 @@ class HostServer:
                         chan.send(MsgType.PONG)
                     except OSError:
                         break
+                elif msg_type == MsgType.CLIPBOARD:
+                    if not peer.control:
+                        continue  # view only: no access to this PC's clipboard
+                    try:
+                        text = json.loads(payload.decode("utf-8")).get("text")
+                    except (ValueError, AttributeError):
+                        continue
+                    self._clip_start()
+                    with self._clip_lock:
+                        clip = self._clip
+                    if clip is not None and isinstance(text, str):
+                        clip.received(text)
                 elif msg_type == MsgType.INPUT:
                     if not peer.control:
                         continue  # view only: the owner blocked mouse/keyboard
@@ -478,6 +528,7 @@ class HostServer:
                 conn.close()
             except OSError:
                 pass
+            self._clip_stop_if_idle()
             if self._on_visitor_left:
                 try:
                     self._on_visitor_left(visitor)

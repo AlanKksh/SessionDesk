@@ -94,6 +94,7 @@ class AppConfig:
     relay_fingerprint: str = ""  # pinned TLS certificate of the server
     allow_direct: bool = False  # direct IP:port access without account (off = safer)
     agent_enabled: bool = False  # local assistant channel (named pipe), off by default
+    admin_access: bool = False  # owner allows admin windows / UAC / lock screen (needs the service)
     saved_connections: List[SavedConnection] = field(default_factory=list)
     visitor_history: List[VisitorRecord] = field(default_factory=list)
 
@@ -231,6 +232,7 @@ def load_config() -> AppConfig:
         relay_fingerprint=data.get("relay_fingerprint", ""),
         allow_direct=bool(data.get("allow_direct", False)),
         agent_enabled=bool(data.get("agent_enabled", False)),
+        admin_access=bool(data.get("admin_access", False)),
         saved_connections=[_conn_from_dict(c) for c in data.get("saved_connections", [])],
         visitor_history=visitors,
     )

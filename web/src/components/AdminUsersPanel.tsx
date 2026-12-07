@@ -26,7 +26,7 @@ export default function AdminUsersPanel({ me }: { me: string }) {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [nu, setNu] = useState({ user: "", name: "", password: "", admin: false });
+  const [nu, setNu] = useState({ user: "", name: "", password: "", admin: false, fixed: false });
   const [pwTouched, setPwTouched] = useState(false);
   const [idPwSet, setIdPwSet] = useState(false);
   const [idPw, setIdPw] = useState("");
@@ -63,13 +63,15 @@ export default function AdminUsersPanel({ me }: { me: string }) {
   const create = (e: React.FormEvent) => {
     e.preventDefault();
     const user = nu.user.trim().toLowerCase();
-    const password = nu.password || defaultPassword(user);
+    const password = nu.fixed ? nu.password : nu.password || defaultPassword(user);
     if (!user) return setError("Informe o usuário.");
     run(async () => {
-      await api.admin("create", { user, name: nu.name.trim() || user, password, admin: nu.admin });
-      setNu({ user: "", name: "", password: "", admin: false });
+      await api.admin("create", { user, name: nu.name.trim() || user, password, admin: nu.admin && !nu.fixed, fixed: nu.fixed });
+      setNu({ user: "", name: "", password: "", admin: false, fixed: false });
       setPwTouched(false);
-    }, `Usuário "${user}" criado. Senha padrão: ${password} — no 1º login ele cria a senha dele.`);
+    }, nu.fixed
+      ? `Conta fixa "${user}" criada. Senha: ${password ? password : "(vazia: só apertar Enter)"}. Ela nunca precisa trocar.`
+      : `Usuário "${user}" criado. Senha padrão: ${password} — no 1º login ele cria a senha dele.`);
   };
 
   return (
@@ -88,23 +90,37 @@ export default function AdminUsersPanel({ me }: { me: string }) {
           value={nu.user}
           onChange={(e) => {
             const user = e.target.value;
-            setNu((s) => ({ ...s, user, password: pwTouched ? s.password : user ? defaultPassword(user) : "" }));
+            setNu((s) => ({ ...s, user, password: pwTouched || s.fixed ? s.password : user ? defaultPassword(user) : "" }));
           }}
         />
         <input className="ad-input" placeholder="Nome completo" value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} />
         <input
           className="ad-input"
-          placeholder="senha padrão"
+          placeholder={nu.fixed ? "senha fixa (pode ficar vazia)" : "senha padrão"}
           value={nu.password}
           onChange={(e) => {
             setPwTouched(true);
             setNu({ ...nu, password: e.target.value });
           }}
         />
-        <label className="ad-check">
-          <input type="checkbox" checked={nu.admin} onChange={(e) => setNu({ ...nu, admin: e.target.checked })} />
-          administrador
+        <label className="ad-check" title="Para um usuário do Windows do notebook: a senha é a que você escolher e nunca precisa trocar.">
+          <input
+            type="checkbox"
+            checked={nu.fixed}
+            onChange={(e) => {
+              const fixed = e.target.checked;
+              setPwTouched(false);
+              setNu({ ...nu, fixed, admin: false, password: fixed ? "" : nu.user ? defaultPassword(nu.user) : "" });
+            }}
+          />
+          conta fixa (notebook)
         </label>
+        {!nu.fixed && (
+          <label className="ad-check">
+            <input type="checkbox" checked={nu.admin} onChange={(e) => setNu({ ...nu, admin: e.target.checked })} />
+            administrador
+          </label>
+        )}
         <button type="submit" className="ad-btn">
           + Criar usuário
         </button>
@@ -152,6 +168,7 @@ export default function AdminUsersPanel({ me }: { me: string }) {
                 <div className="sd-muted sd-small">
                   {u.user}
                   {u.master ? <span className="sd-badge">mestre</span> : u.admin && <span className="sd-badge">admin</span>}
+                  {u.fixed && <span className="sd-badge">conta fixa</span>}
                   {u.user === me && <span className="sd-badge">você</span>}
                 </div>
               </td>
@@ -191,13 +208,15 @@ export default function AdminUsersPanel({ me }: { me: string }) {
                     >
                       {u.disabled ? "Reativar" : "Desativar"}
                     </button>
-                    <button
-                      type="button"
-                      className="ad-btn small secondary"
-                      onClick={() => run(() => api.admin("set_admin", { user: u.user, admin: !u.admin }), "Permissão alterada.")}
-                    >
-                      {u.admin ? "Tirar admin" : "Tornar admin"}
-                    </button>
+                    {!u.fixed && (
+                      <button
+                        type="button"
+                        className="ad-btn small secondary"
+                        onClick={() => run(() => api.admin("set_admin", { user: u.user, admin: !u.admin }), "Permissão alterada.")}
+                      >
+                        {u.admin ? "Tirar admin" : "Tornar admin"}
+                      </button>
+                    )}
                     <button type="button" className="ad-btn small danger" onClick={() => setDialog({ kind: "delete", u })}>
                       Excluir
                     </button>
@@ -213,14 +232,24 @@ export default function AdminUsersPanel({ me }: { me: string }) {
       {dialog?.kind === "reset" && (
         <InputDialog
           title={`Redefinir senha de ${dialog.u.name}`}
-          label="Nova senha padrão (a pessoa terá que trocar no próximo login)"
-          initial={defaultPassword(dialog.u.user)}
+          label={
+            dialog.u.fixed
+              ? "Nova senha fixa (pode ficar vazia; nunca precisa trocar)"
+              : "Nova senha padrão (a pessoa terá que trocar no próximo login)"
+          }
+          initial={dialog.u.fixed ? "" : defaultPassword(dialog.u.user)}
+          allowEmpty={dialog.u.fixed}
           confirmText="Redefinir"
           onCancel={() => setDialog(null)}
           onConfirm={(pw) => {
             const u = dialog.u;
             setDialog(null);
-            run(() => api.admin("reset", { user: u.user, password: pw }), `Senha de ${u.user} redefinida para "${pw}". Ele foi desconectado e vai criar uma nova no próximo login.`);
+            run(
+              () => api.admin("reset", { user: u.user, password: pw }),
+              u.fixed
+                ? `Senha fixa de ${u.user} redefinida.`
+                : `Senha de ${u.user} redefinida para "${pw}". Ele foi desconectado e vai criar uma nova no próximo login.`,
+            );
           }}
         />
       )}

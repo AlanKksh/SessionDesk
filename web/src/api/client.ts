@@ -38,6 +38,7 @@ export type ServerUser = {
   name: string;
   admin: boolean;
   master?: boolean;
+  fixed?: boolean;
   disabled: boolean;
   mustChange: boolean;
   created: string;
@@ -169,7 +170,7 @@ export const api = {
   adminList: () =>
     request<{ ok: boolean; users: ServerUser[]; idPasswordSet: boolean }>("/api/admin", post({ action: "list" })),
   changeId: (password: string) => request<DeviceInfo>("/api/id/change", post({ password })),
-  admin: (action: string, fields: { user?: string; name?: string; password?: string; admin?: boolean } = {}) =>
+  admin: (action: string, fields: { user?: string; name?: string; password?: string; admin?: boolean; fixed?: boolean } = {}) =>
     request<{ ok: boolean }>("/api/admin", post({ action, ...fields })),
   device: () => request<DeviceInfo>("/api/device"),
   users: () => request<UsersPayload>("/api/users"),

@@ -397,6 +397,7 @@ class AdminBody(BaseModel):
     name: str = ""
     password: str = ""
     admin: bool = False
+    fixed: bool = False
 
 
 class ProfileUpdate(BaseModel):

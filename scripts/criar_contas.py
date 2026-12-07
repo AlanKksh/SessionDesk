@@ -1,4 +1,5 @@
-"""Cria no servidor as contas listadas em secrets/contas-usuarios/*.txt.
+"""Cria no servidor as contas listadas em secrets/contas-usuarios/*.txt (pessoas)
+e secrets/contas-notebook/*.txt (contas fixas dos usuários do Windows do notebook).
 
 Uso (com o SessionDesk aberto e logado com a conta de administrador):
     python scripts/criar_contas.py
@@ -7,6 +8,7 @@ Cada arquivo .txt precisa ter as linhas:
     Nome: João Henrique
     Usuário: joao.henrique
     Senha inicial: Inicial123456
+    Conta fixa:    sim        (opcional; senha nunca muda e pode ficar vazia)
 
 Contas que já existem são ignoradas. A pessoa troca a senha no primeiro login.
 Nenhuma senha fica neste script: tudo é lido da pasta secrets/ (fora do git).
@@ -19,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-pasta = root / "secrets" / "contas-usuarios"
+pastas = [root / "secrets" / "contas-usuarios", root / "secrets" / "contas-notebook"]
 
 
 def ler_conta(arq: Path) -> dict:
@@ -32,6 +34,7 @@ def ler_conta(arq: Path) -> dict:
         "name": campos.get("nome", ""),
         "user": campos.get("usuário") or campos.get("usuario", ""),
         "password": campos.get("senha inicial", ""),
+        "fixed": campos.get("conta fixa", "").lower() in ("sim", "s", "yes"),
     }
 
 
@@ -69,12 +72,12 @@ def main() -> None:
     except RuntimeError as e:
         sys.exit(f"ERRO: {e} (entre no SessionDesk com a conta de administrador).")
 
-    arquivos = sorted(pasta.glob("*.txt"))
+    arquivos = [a for p in pastas if p.exists() for a in sorted(p.glob("*.txt"))]
     if not arquivos:
-        sys.exit(f"Nenhum arquivo em {pasta}.")
+        sys.exit("Nenhum arquivo em secrets/contas-usuarios nem em secrets/contas-notebook.")
     for arq in arquivos:
         c = ler_conta(arq)
-        if not c["user"] or not c["password"]:
+        if not c["user"] or (not c["password"] and not c["fixed"]):
             print(f"  {arq.name}: ignorado (faltam 'Usuário:' ou 'Senha inicial:')")
             continue
         if c["user"] in existentes:
@@ -82,7 +85,7 @@ def main() -> None:
             continue
         try:
             chamar({"action": "create", **c, "admin": False})
-            print(f"  {c['user']}: criado ({c['name']})")
+            print(f"  {c['user']}: criado ({c['name']}{', conta fixa' if c['fixed'] else ''})")
         except RuntimeError as e:
             print(f"  {c['user']}: ERRO {e}")
 

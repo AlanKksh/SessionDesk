@@ -39,6 +39,11 @@ export default function ViewerPage({
   const [errorCode, setErrorCode] = useState("");
   const [hostLabel, setHostLabel] = useState("");
   const [notice, setNotice] = useState("");
+  // Badge while the local assistant (agent channel) acts on this session.
+  const [agentActing, setAgentActing] = useState(false);
+  const agentTimer = useRef<number | undefined>(undefined);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const pressedKeys = useRef<Set<number>>(new Set());
   const [status, setStatus] = useState("Conectando...");
   const frameCount = useRef(0);
@@ -149,8 +154,10 @@ export default function ViewerPage({
             password: target.password,
             connectionId: target.connectionId || undefined,
             peerId: target.peerId || undefined,
+            tabKey: sessionKey,
           })
         );
+        ws.send(JSON.stringify({ type: "active", active: activeRef.current }));
       };
       ws.onmessage = (ev) => {
         if (typeof ev.data !== "string") {
@@ -181,6 +188,10 @@ export default function ViewerPage({
             setHostLabel(label);
             sessions.setLabel(sessionKey, msg.host.session || msg.host.name);
           }
+        } else if (msg.type === "agent") {
+          setAgentActing(true);
+          window.clearTimeout(agentTimer.current);
+          agentTimer.current = window.setTimeout(() => setAgentActing(false), 3000);
         } else if (msg.type === "error") {
           if (msg.fatal || msg.message === "invalid_params") {
             fatal = true; // wrong password / blocked / version: do not keep retrying
@@ -232,6 +243,8 @@ export default function ViewerPage({
   // Switching tabs: the shown session gets the keyboard; a hidden one releases
   // any key still held so nothing stays "pressed" on that remote PC.
   useEffect(() => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "active", active }));
     if (active) shellRef.current?.focus();
     else {
       for (const vk of pressedKeys.current) send({ kind: "key", vk, down: false });
@@ -397,6 +410,7 @@ export default function ViewerPage({
         <strong>{hostLabel || target?.name || target?.peerId || (target ? `${target.host}:${target.port}` : "SessionDesk")}</strong>
         {/* only something worth saying: connecting, reconnecting or an error */}
         {status && status !== "Conectado" && <span style={{ color: "#aaa", fontSize: 13 }}>{status}</span>}
+        {agentActing && <span className="viewer-agent-badge">Assistente agindo nesta sessão</span>}
         {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
         {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
         <span className="viewer-toolbar-right">

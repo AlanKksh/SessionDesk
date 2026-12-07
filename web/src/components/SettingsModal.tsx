@@ -18,6 +18,8 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
   const [autostart, setAutostart] = useState(false);
   const [relayServer, setRelayServer] = useState("");
   const [allowDirect, setAllowDirect] = useState(false);
+  const [agentOn, setAgentOn] = useState(false);
+  const [agentInfo, setAgentInfo] = useState<{ pipe: string; hotkey: string; error: string } | null>(null);
   const [minPw, setMinPw] = useState(8);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -36,6 +38,8 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
       setAutostart(c.device.autostart);
       setRelayServer(c.device.relayServer || "");
       setAllowDirect(!!c.device.allowDirect);
+      setAgentOn(!!c.device.agent?.enabled);
+      setAgentInfo(c.device.agent || null);
     });
   }, [open]);
 
@@ -58,6 +62,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
       autostart,
       relayServer,
       allowDirect,
+      agentEnabled: agentOn,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao salvar");
@@ -135,6 +140,23 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
           <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
           Iniciar automaticamente com o Windows neste usuário
         </label>
+        <label className="ad-check">
+          <input type="checkbox" checked={agentOn} onChange={(e) => setAgentOn(e.target.checked)} />
+          Permitir que um assistente neste PC use as sessões abertas em segundo plano
+        </label>
+        {agentOn && agentInfo && (
+          <p style={{ color: "#aaa", fontSize: 12, margin: "2px 0 8px 26px", lineHeight: 1.5 }}>
+            Canal local (só este usuário do Windows, sem porta de rede): <code>{agentInfo.pipe}</code>
+            <br />
+            Desligar na hora: <b>{agentInfo.hotkey}</b>
+            {agentInfo.error && (
+              <>
+                <br />
+                <span style={{ color: "#ff6b6b" }}>{agentInfo.error}</span>
+              </>
+            )}
+          </p>
+        )}
         {error && <p style={{ color: "#ff6b6b", fontSize: 13 }}>{error}</p>}
         {info && <p className="sd-ok" style={{ fontSize: 13 }}>{info}</p>}
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>

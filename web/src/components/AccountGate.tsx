@@ -20,7 +20,8 @@ export function LoginScreen({ device, onDone }: { device: DeviceInfo; onDone: ()
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!user.trim() || !password) return setError("Informe usuário e senha.");
+    // Password may be empty: fixed accounts of notebook users can have no password.
+    if (!user.trim()) return setError("Informe o usuário.");
     if (!server.trim()) {
       setShowServer(true);
       return setError("Este programa ainda não conhece o servidor. Informe o endereço uma única vez.");

@@ -23,10 +23,11 @@
 | O que baixar | Link | Onde instalar |
 |---|---|---|
 | **SessionDesk.exe** | [Última versão](https://github.com/AlanKksh/sessiondesk-releases/releases/latest) | Em cada usuário do Windows que vai acessar ou ser acessado |
-| **SessionDesk-Servidor.exe** | [Última versão](https://github.com/AlanKksh/sessiondesk-releases/releases/latest) | Somente no notebook que hospeda, uma única vez |
+| **SessionDesk-Servidor.exe** | Não é publicado: só o administrador tem (pasta `dist`, gerado com `scriptsuild_server.ps1`) | Somente no notebook que hospeda, uma única vez |
 | **Tailscale** | [tailscale.com/download/windows](https://tailscale.com/download/windows) | Em todos os PCs (notebook e PCs de quem vai acessar) |
 
-Não é preciso baixar o código nem instalar Python ou VS Code: os dois `.exe` já contêm tudo.
+Não é preciso baixar o código nem instalar Python ou VS Code: os `.exe` já contêm tudo.
+O servidor fica fora do download público de propósito: só o administrador instala.
 O passo a passo completo está mais abaixo, em [Instalar no notebook](#instalar-no-notebook-uma-vez)
 e [Cada pessoa que vai usar](#cada-pessoa-que-vai-usar).
 

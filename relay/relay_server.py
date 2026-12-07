@@ -157,19 +157,23 @@ class Accounts:
         self.save()
 
     # ---- users ----
-    def create(self, username: str, name: str, default_password: str, admin: bool = False) -> str:
+    def create(self, username: str, name: str, default_password: str, admin: bool = False, fixed: bool = False) -> str:
+        """fixed=True: account of a notebook Windows user. The admin picks its password
+        (may be short or empty), it is never forced to change and cannot be changed by
+        the account itself; it never has admin powers."""
         u = self.norm(username)
         if len(u) < 3:
             raise ValueError("Usuário precisa ter pelo menos 3 letras/números.")
         if u in self.users:
             raise ValueError("Esse usuário já existe.")
-        if len(default_password) < 6:
+        if not fixed and len(default_password) < 6:
             raise ValueError("A senha padrão precisa ter pelo menos 6 caracteres.")
         self.users[u] = {
             "name": name.strip()[:60] or u,
             "pw": hash_password(default_password),
-            "must_change": True,
-            "admin": bool(admin),
+            "must_change": not fixed,
+            "fixed": bool(fixed),
+            "admin": bool(admin) and not fixed,
             "disabled": False,
             "created": time.strftime("%Y-%m-%d %H:%M"),
             "last_login": "",
@@ -265,6 +269,7 @@ class Relay:
             "name": u["name"],
             "admin": u.get("admin", False),
             "must_change": u.get("must_change", False),
+            "fixed": u.get("fixed", False),
         }
 
     def login(self, hello: dict, ip: str) -> dict:
@@ -289,6 +294,8 @@ class Relay:
         if not user:
             return {"ok": False, "error": "auth"}
         u = self.acc.users[user]
+        if u.get("fixed"):
+            return {"ok": False, "error": "fixed"}
         if self.acc.locked(f"u:{user}"):
             return {"ok": False, "error": "locked"}
         if not check_password(str(hello.get("old", "")), u["pw"]):
@@ -352,6 +359,7 @@ class Relay:
                             "name": v["name"],
                             "admin": v.get("admin", False),
                             "master": v.get("master", False),
+                            "fixed": v.get("fixed", False),
                             "disabled": v.get("disabled", False),
                             "mustChange": v.get("must_change", False),
                             "created": v.get("created", ""),
@@ -370,7 +378,8 @@ class Relay:
                 return {"ok": True}
             if action == "create":
                 u = self.acc.create(
-                    target, str(hello.get("name", "")), str(hello.get("password", "")), bool(hello.get("admin"))
+                    target, str(hello.get("name", "")), str(hello.get("password", "")), bool(hello.get("admin")),
+                    bool(hello.get("fixed")),
                 )
                 log.info("admin %s created %s", user, u)
                 return {"ok": True, "user": u}
@@ -383,10 +392,10 @@ class Relay:
                 return {"ok": False, "error": "A conta mestre é protegida e não pode ser alterada."}
             if action == "reset":
                 pw = str(hello.get("password", ""))
-                if len(pw) < 6:
+                if not t.get("fixed") and len(pw) < 6:
                     return {"ok": False, "error": "A senha padrão precisa ter pelo menos 6 caracteres."}
                 t["pw"] = hash_password(pw)
-                t["must_change"] = True
+                t["must_change"] = not t.get("fixed")
                 self.acc.revoke_user(target)
                 log.info("admin %s reset password of %s", user, target)
             elif action in ("disable", "enable"):
@@ -401,6 +410,8 @@ class Relay:
             elif action == "set_admin":
                 if target == user:
                     return {"ok": False, "error": "Você não pode mudar a própria permissão."}
+                if t.get("fixed") and hello.get("admin"):
+                    return {"ok": False, "error": "Conta fixa de usuário do notebook não pode ser administradora."}
                 t["admin"] = bool(hello.get("admin"))
             elif action == "delete":
                 if target == user:

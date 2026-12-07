@@ -122,6 +122,7 @@ ERRORS = {
     "must_change": "Crie sua senha nova antes de usar o SessionDesk.",
     "id_pw_unset": "O administrador ainda não definiu a senha de troca de ID.",
     "wrong_id_pw": "Senha de troca de ID incorreta.",
+    "fixed": "Esta é uma conta fixa de usuário do notebook: a senha só muda pelo administrador.",
 }
 
 

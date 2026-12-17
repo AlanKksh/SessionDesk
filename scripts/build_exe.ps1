@@ -7,12 +7,14 @@ Set-Location $root
 
 & "$root\scripts\build_web.ps1"
 python "$root\scripts\make_icon.py" --from-png
+python "$root\scripts\make_version_file.py"
 
 # Build into build\out first and only then replace dist\SessionDesk.exe in one step,
 # so nobody can start a half-written exe (that corrupts the install).
 python -m PyInstaller --noconfirm --onefile --windowed --name SessionDesk `
     --distpath "$root\build\out" `
     --icon "$root\assets\icon.ico" `
+    --version-file "$root\build\version_info.txt" `
     --paths "$root\src" `
     --add-data "$root\web\dist;web\dist" `
     --add-data "$root\assets;assets" `

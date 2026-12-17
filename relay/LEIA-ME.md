@@ -37,7 +37,7 @@ sudo mkdir -p /opt/sessiondesk && sudo chown ubuntu /opt/sessiondesk && chmod 70
 
 ```bash
 cd /opt/sessiondesk
-python3 relay_server.py --add-admin alan      # pergunta seu nome e uma senha forte
+python3 relay_server.py --add-admin admin      # pergunta seu nome e uma senha forte
 python3 relay_server.py --fingerprint         # mostra a impressão digital: anote
 ```
 
@@ -81,7 +81,7 @@ memoriza o primeiro servidor que responder.
 - **Desativar** desconecta a pessoa na hora e bloqueia o login. **Excluir** apaga a conta.
 - **Tornar admin** dá a outra pessoa o poder de administrar usuários.
 
-Esqueceu a senha da conta mestre? Na VM: `python3 relay_server.py --add-admin alan` (define uma nova) e depois `sudo systemctl restart sessiondesk-relay`.
+Esqueceu a senha da conta mestre? Na VM: `python3 relay_server.py --add-admin admin` (define uma nova) e depois `sudo systemctl restart sessiondesk-relay`.
 
 ## 7. Publicar uma atualização
 
@@ -99,6 +99,6 @@ e faça backup.
 ## Testar num PC seu antes
 
 ```bash
-python relay_server.py --add-admin alan
+python relay_server.py --add-admin admin
 python relay_server.py --port 21116
 ```

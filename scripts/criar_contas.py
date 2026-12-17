@@ -5,8 +5,8 @@ Uso (com o SessionDesk aberto e logado com a conta de administrador):
     python scripts/criar_contas.py
 
 Cada arquivo .txt precisa ter as linhas:
-    Nome: João Henrique
-    Usuário: joao.henrique
+    Nome: Fulano de Tal
+    Usuário: fulano
     Senha inicial: Inicial123456
     Conta fixa:    sim        (opcional; senha nunca muda e pode ficar vazia)
 

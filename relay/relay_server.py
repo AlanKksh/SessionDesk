@@ -3,7 +3,7 @@
 
 Run on any always-on machine with a public IP (e.g. Oracle Cloud Always Free):
 
-    python3 relay_server.py --add-admin alan        # once: creates the MASTER account
+    python3 relay_server.py --add-admin admin        # once: creates the MASTER account
     python3 relay_server.py --port 21116            # run (systemd does this)
 
 Security model

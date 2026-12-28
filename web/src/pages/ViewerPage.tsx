@@ -69,6 +69,8 @@ export default function ViewerPage({
   const [showBar, setShowBar] = useState(false);
   // Fill: stretch the picture to the whole area even if the screens' shapes differ.
   const [stretch, setStretch] = useState(() => localStorage.getItem("sd_viewer_stretch") === "1");
+  // Monitors of the remote PC: pick one to see it full size, like AnyDesk.
+  const [monitors, setMonitors] = useState({ count: 0, current: 0 });
 
   useEffect(() => {
     const onResize = () => setFull(isFullNow());
@@ -98,6 +100,13 @@ export default function ViewerPage({
     });
     shellRef.current?.focus();
   };
+
+  const selectMonitor = useCallback((index: number) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "monitor", index }));
+    setMonitors((m) => ({ ...m, current: index }));
+    shellRef.current?.focus();
+  }, []);
 
   const send = useCallback((payload: Record<string, unknown>) => {
     if (!controlRef.current) return; // view only: the owner of that PC blocked mouse/keyboard
@@ -212,6 +221,8 @@ export default function ViewerPage({
             setHostLabel(label);
             sessions.setLabel(sessionKey, msg.host.session || msg.host.name);
           }
+        } else if (msg.type === "monitors") {
+          setMonitors({ count: Number(msg.count) || 0, current: Number(msg.current) || 0 });
         } else if (msg.type === "audioStatus") {
           setAudioInfo({ device: msg.device || "", error: msg.error || "" });
         } else if (msg.type === "agent") {
@@ -490,6 +501,29 @@ export default function ViewerPage({
         {!control && <span className="viewer-badge">Somente visualização (definido pelo dono do PC)</span>}
         {errorCode === "update_self" && <UpdateButton label="Atualizar meu SessionDesk agora" />}
         <span className="viewer-toolbar-right">
+          {monitors.count > 1 && (
+            <span className="viewer-monitors" title="Escolha qual tela do PC remoto ver">
+              <button
+                type="button"
+                className={`ad-btn secondary mon${monitors.current === 0 ? " active" : ""}`}
+                onClick={() => selectMonitor(0)}
+                title="Ver todas as telas juntas"
+              >
+                Todas
+              </button>
+              {Array.from({ length: monitors.count }, (_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className={`ad-btn secondary mon${monitors.current === i + 1 ? " active" : ""}`}
+                  onClick={() => selectMonitor(i + 1)}
+                  title={`Ver só a tela ${i + 1}`}
+                >
+                  {i + 1}
+                </button>
+              ))}
+            </span>
+          )}
           <span
             className={`viewer-audio${hearing && !muted ? " hearing" : ""}${audioInfo?.error && !muted ? " problem" : ""}`}
             title={audioTitle}

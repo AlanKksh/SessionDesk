@@ -294,6 +294,8 @@ def _serve_client(h, session: int, version: str, stop: threading.Event) -> None:
                         prev = None
                     if payload[:1] == b"\x01":
                         prev = None  # the SessionDesk asked for the full picture
+                    if capturer.select(payload[1] if len(payload) > 1 else 0):
+                        prev = None  # monitor changed: send the full picture of the new one
                     if capturer.needs_scaling():
                         img = capturer.grab()
                         w, h_ = img.size
@@ -384,11 +386,11 @@ class AgentClient:
     def connected(self) -> bool:
         return bool(self._grab_h and self._input_h)
 
-    def grab(self, full: bool):
+    def grab(self, full: bool, mon: int = 0):
         with self._grab_lock:
             if not self._grab_h:
                 raise ConnectionError("agent not connected")
-            send_msg(self._grab_h, OP_GRAB, b"\x01" if full else b"\x00")
+            send_msg(self._grab_h, OP_GRAB, bytes((1 if full else 0, mon & 0xFF)))
             op, data = recv_msg(self._grab_h)
         if op == OP_ERROR:
             raise RuntimeError(data.decode("utf-8", "replace"))

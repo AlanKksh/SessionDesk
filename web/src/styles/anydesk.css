@@ -1246,6 +1246,15 @@ body {
 .viewer-toolbar-right .ad-btn.active {
   border-color: #e04040;
 }
+.viewer-monitors {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.viewer-monitors .ad-btn.mon {
+  min-width: 34px;
+  padding: 6px 8px;
+}
 .viewer-stage canvas.stretch {
   object-fit: fill;
 }

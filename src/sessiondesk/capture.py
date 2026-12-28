@@ -16,10 +16,32 @@ class ScreenCapturer:
         self._max_width = max_width
         self._lock = threading.Lock()
         self._sct = mss.mss()
+        self._mon_index = 0  # 0 = whole desktop; 1..N = a single monitor (AnyDesk-style)
         self._read_monitor()
 
+    def _mon(self) -> dict:
+        mons = self._sct.monitors
+        if not (0 <= self._mon_index < len(mons)):
+            self._mon_index = 0
+        return mons[self._mon_index]
+
+    def monitor_sizes(self) -> list[list[int]]:
+        """[ [w, h], ... ] for each physical monitor (not the combined desktop)."""
+        with self._lock:
+            return [[m["width"], m["height"]] for m in self._sct.monitors[1:]]
+
+    def select(self, index: int) -> bool:
+        """Choose which monitor to capture (0 = all). Returns True if it changed."""
+        with self._lock:
+            index = index if 0 <= index < len(self._sct.monitors) else 0
+            if index == self._mon_index:
+                return False
+            self._mon_index = index
+            self._read_monitor()
+            return True
+
     def _read_monitor(self) -> None:
-        mon = self._sct.monitors[0]  # 0 = virtual screen with every monitor
+        mon = self._mon()  # 0 = virtual screen with every monitor; else one monitor
         self.left = mon["left"]
         self.top = mon["top"]
         self._native_w = mon["width"]
@@ -30,9 +52,9 @@ class ScreenCapturer:
         return self._native_w, self._native_h
 
     def grab(self) -> Image.Image:
-        """Whole desktop, scaled down only if wider than max_width."""
+        """The selected monitor (or whole desktop), scaled down only if wider than max_width."""
         with self._lock:
-            mon = self._sct.monitors[0]
+            mon = self._mon()
             if (mon["width"], mon["height"], mon["left"], mon["top"]) != (
                 self._native_w,
                 self._native_h,
@@ -52,7 +74,7 @@ class ScreenCapturer:
         """Whole desktop as raw BGRA bytes (cheap, ~2 ms): compare these first and
         only build a picture when something changed."""
         with self._lock:
-            mon = self._sct.monitors[0]
+            mon = self._mon()
             if (mon["width"], mon["height"], mon["left"], mon["top"]) != (
                 self._native_w,
                 self._native_h,

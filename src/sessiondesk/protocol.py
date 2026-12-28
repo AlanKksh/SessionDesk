@@ -23,6 +23,8 @@ class MsgType(IntEnum):
     AUDIO = 18  # host -> viewer: [u32 rate][u8 channels] + 16-bit PCM (sealed)
     AUDIO_CTRL = 19  # viewer -> host: {"on": bool} send me the sound or stop
     CLIPBOARD = 17  # both ways: text copied on one PC, for Ctrl+V on the other (sealed)
+    MONITORS = 20  # host -> viewer: {"count", "current", "sizes"} monitors of that PC
+    SELECT_MONITOR = 21  # viewer -> host: {"index"} show this monitor (0 = all)
 
 
 MAX_MESSAGE = 32 * 1024 * 1024  # stops a malicious peer from exhausting memory

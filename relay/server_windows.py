@@ -175,7 +175,7 @@ def add_admin_interactive() -> None:
         relaunch_as_admin("--add-admin-menu")
         return
     secure_data_dir()
-    user = input("Usuário da conta mestre (ex.: alan): ").strip()
+    user = input("Usuário da conta mestre (ex.: admin): ").strip()
     if not user:
         return
 

@@ -76,8 +76,22 @@ def main() -> None:
             }
         ).encode(),
     )
+    # The Chrome download scanner blocks a bare .exe as "dangerous"; the same file inside
+    # a .zip downloads normally. People install from the .zip; the updater keeps using the
+    # raw SessionDesk.exe. (A .zip does not remove the SmartScreen "unknown publisher"
+    # warning on first run — that needs a code-signing certificate.)
+    import zipfile
+
+    zip_path = update / "SessionDesk.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(update / "SessionDesk.exe", "SessionDesk.exe")
+
     upload = rel["upload_url"].split("{")[0]
-    files = [(update / "version.json", "application/json"), (update / "SessionDesk.exe", "application/octet-stream")]
+    files = [
+        (update / "version.json", "application/json"),
+        (update / "SessionDesk.exe", "application/octet-stream"),
+        (zip_path, "application/zip"),
+    ]
     # SessionDesk-Servidor.exe is NEVER published here: this repo is public, and the
     # server stays only with the administrator (dist/ or the private repo).
     for path, ctype in files:

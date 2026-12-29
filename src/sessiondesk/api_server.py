@@ -1174,6 +1174,9 @@ def create_app() -> FastAPI:
                         if data.get("type") == "active":
                             agent_s.active = bool(data.get("active"))
                             continue
+                        if data.get("type") == "monitor":
+                            chan.send(MsgType.SELECT_MONITOR, json.dumps({"index": int(data.get("index", 0))}).encode())
+                            continue
                         if data.get("type") != "input":
                             continue
                         agent_channel.note_local_input()
@@ -1238,6 +1241,12 @@ def create_app() -> FastAPI:
                                  "width": w, "height": h, "frameWidth": fw, "frameHeight": fh}
                             )
                             ready_sent = True
+                        elif msg_type == MsgType.MONITORS:
+                            info = json.loads(payload.decode("utf-8"))
+                            await websocket.send_json(
+                                {"type": "monitors", "count": int(info.get("count", 0)),
+                                 "current": int(info.get("current", 0)), "sizes": info.get("sizes") or []}
+                            )
                         elif msg_type == MsgType.PERMS:
                             info = json.loads(payload.decode("utf-8"))
                             host_info = info.get("host") if isinstance(info.get("host"), dict) else {}

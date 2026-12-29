@@ -185,6 +185,8 @@ class HostServer:
         self.agent_active = False
         w0, h0 = self._capturer.primary_size()
         self._native = (w0, h0, self._capturer.left, self._capturer.top)
+        # Which monitor of this PC is streamed: 0 = all, 1..N = a single one (AnyDesk-style).
+        self._mon_index = 0
         # Set by every mouse/keyboard event: capture right away instead of waiting
         # for the next scheduled frame, so the result of an action shows sooner.
         self._kick = threading.Event()
@@ -520,6 +522,7 @@ class HostServer:
         with self._peers_lock:
             self._peers.append(peer)
         self._publish_clients()
+        self._send_monitors(peer)  # let this viewer list the PC's monitors
         visitor = self._as_client(peer)
         if self._on_visitor_joined:
             try:
@@ -549,6 +552,11 @@ class HostServer:
                     if peer.audio:
                         # current state now; later changes come through _audio_status
                         threading.Timer(1.5, self._audio_status, args=(peer,)).start()
+                elif msg_type == MsgType.SELECT_MONITOR:
+                    try:
+                        self.select_monitor(int(json.loads(payload.decode("utf-8")).get("index", 0)))
+                    except (ValueError, AttributeError, TypeError):
+                        continue
                 elif msg_type == MsgType.CLIPBOARD:
                     if not peer.control:
                         continue  # view only: no access to this PC's clipboard
@@ -589,6 +597,33 @@ class HostServer:
                 except Exception:
                     pass
             self._publish_clients()
+
+    # ------------------------------------------------------------ monitors
+    def _monitors_payload(self) -> bytes:
+        try:
+            sizes = self._capturer.monitor_sizes()
+        except Exception:
+            sizes = []
+        return json.dumps({"count": len(sizes), "current": self._mon_index, "sizes": sizes}).encode()
+
+    def _send_monitors(self, peer: Optional[_Peer] = None) -> None:
+        payload = self._monitors_payload()
+        if peer is not None:
+            peers = [peer]
+        else:
+            with self._peers_lock:
+                peers = list(self._peers)
+        for p in peers:
+            try:
+                p.chan.send(MsgType.MONITORS, payload)
+            except OSError:
+                pass
+
+    def select_monitor(self, index: int) -> None:
+        """A viewer picked a monitor (0 = all). Capture it and tell every viewer."""
+        self._mon_index = max(0, int(index))
+        self._kick.set()  # recapture now; the new frame size triggers a full repaint
+        self._send_monitors()
 
     # ------------------------------------------------------------ streaming
     def _screen_info(self) -> bytes:
@@ -708,11 +743,12 @@ class HostServer:
                 try:
                     agent = self._agent_ready()
                     encoded = None
+                    self._capturer.select(self._mon_index)  # chosen monitor (0 = all)
                     if agent is not None:
                         # The SYSTEM agent captures (also lock screen / UAC) and sends
                         # only the changed squares, already compressed.
                         try:
-                            nw, nh, left, top, w, h, encoded = agent.grab(full=prev is None)
+                            nw, nh, left, top, w, h, encoded = agent.grab(full=prev is None, mon=self._mon_index)
                         except (ConnectionError, OSError):
                             self._agent_drop()
                             prev = None

@@ -677,6 +677,15 @@ async def main_async(args) -> None:
     server = await asyncio.start_server(on_conn, args.bind, args.port, ssl=ctx, limit=HELLO_MAX * 2)
     log.info("SessionDesk server on %s:%d (TLS)", args.bind, args.port)
     log.info("Impressao digital (coloque no SessionDesk): %s", fp)
+    # WebSocket front door for phones (same protocol; TLS is added by a front like
+    # `tailscale serve`). Optional: only if the websockets library is installed.
+    if args.ws_port:
+        try:
+            from ws_bridge import start_ws_bridge
+
+            await start_ws_bridge(relay, args.ws_bind, args.ws_port)
+        except ImportError:
+            log.warning("Ponte WebSocket desativada: instale 'websockets' para o app de celular.")
     if not relay.acc.users:
         log.warning("Nenhuma conta ainda! Crie a conta mestre: python3 relay_server.py --add-admin SEU_USUARIO")
     async with server:
@@ -724,6 +733,8 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=21116)
     ap.add_argument("--data-dir", default=BASE, help="users, IDs, certificate (keep private)")
     ap.add_argument("--max-sessions", type=int, default=50)
+    ap.add_argument("--ws-port", type=int, default=21117, help="WebSocket bridge for phones (0 disables)")
+    ap.add_argument("--ws-bind", default="127.0.0.1", help="bind for the WebSocket bridge (keep local; TLS front before it)")
     ap.add_argument("--updates-dir", default=os.path.join(BASE, "updates"))
     ap.add_argument("--add-admin", metavar="USUARIO", help="create the master account and exit")
     ap.add_argument("--fingerprint", action="store_true", help="print the TLS fingerprint and exit")

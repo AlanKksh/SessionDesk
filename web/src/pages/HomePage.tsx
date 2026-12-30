@@ -481,6 +481,22 @@ export default function HomePage() {
                   Configurar
                 </button>
               </div>
+              {device.allowDirect && (
+                <div className="sd-tile blue">
+                  <h4>Acesso pelo celular</h4>
+                  {device.phoneUrl ? (
+                    <>
+                      <p>No celular (com Tailscale), abra:</p>
+                      <p className="sd-phone-url">{device.phoneUrl}</p>
+                      <button type="button" className="sd-link" onClick={() => navigator.clipboard.writeText(device.phoneUrl || "")}>
+                        Copiar link
+                      </button>
+                    </>
+                  ) : (
+                    <p>{device.phoneStatus || "iniciando..."}</p>
+                  )}
+                </div>
+              )}
               <div className="sd-tile purple">
                 <h4>Visitantes agora</h4>
                 <p className="sd-big">{device.connectedClients}</p>

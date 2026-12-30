@@ -60,6 +60,14 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
   font-weight: 600;
 }
 .ml-connect:disabled { opacity: 0.45; }
+.ml-demo {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 15px;
+}
 
 /* ---- viewer ---- */
 .mv-root { display: flex; flex-direction: column; height: 100%; }
@@ -120,6 +128,20 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
   text-align: center;
   max-width: 80%;
 }
+.mv-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  background: rgba(224, 62, 62, 0.92);
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+}
 .mv-hidden-input {
   position: fixed;
   left: -9999px;
@@ -135,4 +157,26 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
   background: var(--panel);
   border-top: 1px solid var(--line);
   flex: 0 0 auto;
+}
+
+.ml-modes {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ml-modes button {
+  flex: 1;
+  padding: 10px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.ml-modes button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }

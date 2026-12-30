@@ -182,7 +182,7 @@ export default function SettingsModal({ open, onClose, onSaved }: Props) {
         </label>
         <label className="ad-check">
           <input type="checkbox" checked={allowDirect} onChange={(e) => setAllowDirect(e.target.checked)} />
-          Aceitar também conexão direta por IP:porta na rede local (menos seguro: não exige conta)
+          Aceitar conexão direta por IP:porta e pelo celular via Tailscale (menos seguro: não exige conta, só a senha de acesso)
         </label>
         <label className="ad-check">
           <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />

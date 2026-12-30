@@ -781,6 +781,14 @@ body {
   opacity: 0.92;
 }
 
+.sd-tile .sd-phone-url {
+  flex: 0;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  user-select: text;
+}
+
 .sd-tile .sd-link {
   align-self: flex-end;
   color: #fff;

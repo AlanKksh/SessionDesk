@@ -22,11 +22,13 @@ export default function MobileViewer({
   session,
   canvasRef,
   params,
+  demo = false,
   onBack,
 }: {
   session: ReturnType<typeof useSession>;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
-  params: ConnectParams;
+  params: ConnectParams | null;
+  demo?: boolean;
   onBack: () => void;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -37,6 +39,82 @@ export default function MobileViewer({
   const [, forceMods] = useState(0);
   const [kbOpen, setKbOpen] = useState(false);
   const movePending = useRef(false);
+
+  // Demo mode: no real connection — a fake desktop and on-screen feedback, so the layout and
+  // the touch controls can be tried from a plain localhost page before the APK exists.
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef<number | undefined>(undefined);
+  const [demoMon, setDemoMon] = useState({ count: 3, current: 1 });
+  const showToast = (s: string) => {
+    setToast(s);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 900);
+  };
+  const vkName = (vk: number): string => {
+    const named: Record<number, string> = { 8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 17: "Ctrl", 18: "Alt", 27: "Esc", 46: "Del", 91: "Win", 37: "←", 38: "↑", 39: "→", 40: "↓" };
+    if (named[vk]) return named[vk];
+    if ((vk >= 65 && vk <= 90) || (vk >= 48 && vk <= 57)) return String.fromCharCode(vk);
+    return String(vk);
+  };
+  const demoSend = {
+    move: () => undefined,
+    click: (b: number, down: boolean) => down && showToast(b === 1 ? "Clique direito" : b === 2 ? "Clique do meio" : "Clique esquerdo"),
+    wheel: (d: number) => showToast(d > 0 ? "Rolar ↑" : "Rolar ↓"),
+    key: (vk: number, down: boolean) => down && showToast("Tecla: " + vkName(vk)),
+    text: (s: string) => showToast('Texto: "' + s + '"'),
+    monitor: (i: number) => {
+      setDemoMon((m) => ({ ...m, current: i }));
+      showToast(i === 0 ? "Monitor: Todas" : "Monitor " + i);
+    },
+  };
+
+  const send = demo ? demoSend : session.send;
+  const monitors = demo ? demoMon : session.monitors;
+  const control = demo ? true : session.control;
+  const notice = demo ? "" : session.notice;
+  const status = demo ? "" : session.status;
+  const error = demo ? "" : session.error;
+
+  const drawDemo = () => {
+    const c = canvasRef.current;
+    if (!c) return;
+    c.width = 1366;
+    c.height = 768;
+    session.remoteRef.current = { w: 1366, h: 768, frameW: 1366, frameH: 768 };
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    const g = ctx.createLinearGradient(0, 0, 1366, 768);
+    g.addColorStop(0, "#1b3a5b");
+    g.addColorStop(1, "#2d6a9f");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1366, 768);
+    const win = (x: number, y: number, w: number, h: number, title: string) => {
+      ctx.fillStyle = "#f4f6fb";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = "#2b3442";
+      ctx.fillRect(x, y, w, 34);
+      ctx.fillStyle = "#e8eaed";
+      ctx.font = "16px system-ui";
+      ctx.textBaseline = "middle";
+      ctx.fillText(title, x + 12, y + 17);
+      ctx.fillStyle = "#c7ced9";
+      for (let i = 0; i < 6; i++) ctx.fillRect(x + 16, y + 60 + i * 34, w - 32, 16);
+    };
+    win(120, 90, 620, 380, "Explorador de Arquivos");
+    win(540, 230, 700, 430, "Navegador — SessionDesk");
+    ctx.fillStyle = "rgba(10,14,20,0.92)";
+    ctx.fillRect(0, 728, 1366, 40);
+    ctx.fillStyle = "#e03e3e";
+    ctx.fillRect(10, 736, 24, 24);
+    ctx.fillStyle = "#cfd6e4";
+    ctx.font = "16px system-ui";
+    ctx.fillText("14:32", 1296, 748);
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    ctx.font = "bold 92px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText("DEMONSTRAÇÃO", 683, 400);
+    ctx.textAlign = "left";
+  };
 
   // Where the remote picture really sits on screen (letterboxed inside the canvas box).
   const layout = () => {
@@ -67,20 +145,21 @@ export default function MobileViewer({
     requestAnimationFrame(() => {
       movePending.current = false;
       const [x, y] = curPx();
-      session.send.move(x, y);
+      send.move(x, y);
     });
   };
 
   const clickAt = (button: number) => {
     const [x, y] = curPx();
-    session.send.move(x, y);
-    session.send.click(button, true, x, y);
-    session.send.click(button, false, x, y);
+    send.move(x, y);
+    send.click(button, true, x, y);
+    send.click(button, false, x, y);
   };
 
   // Connect once the canvas is mounted (so SCREEN_INFO can size it without a race).
   useEffect(() => {
-    session.connect(params);
+    if (demo) drawDemo();
+    else if (params) session.connect(params);
     updateDot();
     const orient = (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })?.lock;
     orient?.call(screen.orientation, "landscape").catch(() => undefined);
@@ -117,7 +196,7 @@ export default function MobileViewer({
         if (Date.now() - lastTapUp < 300) {
           mode = "drag"; // double-tap then hold-drag with the left button down
           const [x, y] = curPx();
-          session.send.click(0, true, x, y);
+          send.click(0, true, x, y);
         } else {
           mode = "move";
           longTimer = window.setTimeout(() => {
@@ -142,11 +221,11 @@ export default function MobileViewer({
         scrollAcc += y - scrollLastY;
         scrollLastY = y;
         while (scrollAcc >= 18) {
-          session.send.wheel(-120); // finger down = scroll content down
+          send.wheel(-120); // finger down = scroll content down
           scrollAcc -= 18;
         }
         while (scrollAcc <= -18) {
-          session.send.wheel(120);
+          send.wheel(120);
           scrollAcc += 18;
         }
         return;
@@ -178,7 +257,7 @@ export default function MobileViewer({
         lastTapUp = Date.now();
       } else if (mode === "drag") {
         const [x, y] = curPx();
-        session.send.click(0, false, x, y);
+        send.click(0, false, x, y);
       }
       if (e.touches.length === 0) mode = "none";
     };
@@ -205,8 +284,8 @@ export default function MobileViewer({
       const ie = e as InputEvent;
       el.value = "";
       if (ie.inputType === "deleteContentBackward") {
-        session.send.key(VK.BACK, true);
-        session.send.key(VK.BACK, false);
+        send.key(VK.BACK, true);
+        send.key(VK.BACK, false);
         return;
       }
       const data = ie.data;
@@ -216,21 +295,21 @@ export default function MobileViewer({
         for (const ch of data) {
           const vk = vkForChar(ch);
           if (vk) {
-            session.send.key(vk, true);
-            session.send.key(vk, false);
-          } else session.send.text(ch);
+            send.key(vk, true);
+            send.key(vk, false);
+          } else send.text(ch);
         }
-      } else session.send.text(data);
+      } else send.text(data);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        session.send.key(VK.ENTER, true);
-        session.send.key(VK.ENTER, false);
+        send.key(VK.ENTER, true);
+        send.key(VK.ENTER, false);
       } else if (e.key === "Tab") {
         e.preventDefault();
-        session.send.key(VK.TAB, true);
-        session.send.key(VK.TAB, false);
+        send.key(VK.TAB, true);
+        send.key(VK.TAB, false);
       }
     };
     el.addEventListener("input", onInput);
@@ -252,19 +331,18 @@ export default function MobileViewer({
   const toggleMod = (name: keyof typeof mods.current, vk: number) => {
     const on = !mods.current[name];
     mods.current[name] = on;
-    session.send.key(vk, on); // hold it down / release it at the host
+    send.key(vk, on); // hold it down / release it at the host
     forceMods((n) => n + 1);
     kbRef.current?.focus();
   };
 
   const tapKey = (vk: number) => {
-    session.send.key(vk, true);
-    session.send.key(vk, false);
+    send.key(vk, true);
+    send.key(vk, false);
     kbRef.current?.focus();
   };
 
   const m = mods.current;
-  const { monitors } = session;
 
   return (
     <div className="mv-root">
@@ -272,27 +350,26 @@ export default function MobileViewer({
         <button className="mv-btn" onClick={onBack}>◀ Sair</button>
         {monitors.count > 1 && (
           <span className="mv-mons">
-            <button className={`mv-btn mon${monitors.current === 0 ? " on" : ""}`} onClick={() => session.send.monitor(0)}>Todas</button>
+            <button className={`mv-btn mon${monitors.current === 0 ? " on" : ""}`} onClick={() => send.monitor(0)}>Todas</button>
             {Array.from({ length: monitors.count }, (_, i) => (
-              <button key={i} className={`mv-btn mon${monitors.current === i + 1 ? " on" : ""}`} onClick={() => session.send.monitor(i + 1)}>
+              <button key={i} className={`mv-btn mon${monitors.current === i + 1 ? " on" : ""}`} onClick={() => send.monitor(i + 1)}>
                 {i + 1}
               </button>
             ))}
           </span>
         )}
         <span className="mv-spacer" />
-        {!session.control && <span className="mv-badge">Só visualização</span>}
+        {!control && <span className="mv-badge">Só visualização</span>}
         <button className={`mv-btn${kbOpen ? " on" : ""}`} onClick={toggleKb}>⌨</button>
       </div>
 
-      {session.notice && <div className="mv-notice">⚠ {session.notice}</div>}
+      {notice && <div className="mv-notice">⚠ {notice}</div>}
 
       <div ref={stageRef} className="mv-stage" onContextMenu={(e) => e.preventDefault()}>
         <canvas ref={canvasRef} className="mv-canvas" />
         <div ref={dotRef} className="mv-cursor" />
-        {(session.status || session.error) && (
-          <div className="mv-status">{session.error || session.status}</div>
-        )}
+        {(status || error) && <div className="mv-status">{error || status}</div>}
+        {toast && <div className="mv-toast">{toast}</div>}
       </div>
 
       {/* off-screen input that drives the Android soft keyboard */}

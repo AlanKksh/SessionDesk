@@ -13,6 +13,8 @@ export type DeviceInfo = {
   relayServer?: string;
   relayStatus?: string;
   relayOnline?: boolean;
+  phoneUrl?: string;
+  phoneStatus?: string;
   defaultControl?: boolean;
   profileDone?: boolean;
   profileName?: string;

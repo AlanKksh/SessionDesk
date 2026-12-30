@@ -36,6 +36,7 @@ from sessiondesk.secure_channel import AuthError, client_handshake
 from sessiondesk.updater import Updater, is_newer
 from sessiondesk.paths import app_data_dir
 from sessiondesk.netutil import enable_keepalive
+from sessiondesk.phone_bridge import PhoneBridge
 from sessiondesk.reachability import probe_online
 from sessiondesk import relay_client
 from sessiondesk.relay_client import RelayAgent, ServerError, open_view, query_online
@@ -43,6 +44,7 @@ from sessiondesk.relay_client import RelayAgent, ServerError, open_view, query_o
 
 _host: Optional[HostServer] = None
 _relay: Optional[RelayAgent] = None
+_phone: Optional[PhoneBridge] = None
 _cfg: AppConfig = load_config()
 _client_count = 0
 _active_clients: list[dict[str, Any]] = []
@@ -223,7 +225,10 @@ def _local_ips() -> list[str]:
 
 
 def _restart_host() -> None:
-    global _host, _relay
+    global _host, _relay, _phone
+    if _phone:
+        _phone.stop()
+        _phone = None
     if _relay:
         _relay.stop()
         _relay = None
@@ -249,6 +254,11 @@ def _restart_host() -> None:
         _host.use_agent = _cfg.admin_access
         _host.on_peer_version = lambda v: _updater.nudge() if (_updater and is_newer(v)) else None
         _host.start()
+        if _cfg.allow_direct:
+            # Phone straight to this PC over Tailscale (no server). Not the direct port itself:
+            # `tailscale serve` would take that port over on the Tailscale IP.
+            _phone = PhoneBridge(_static_dir(), _cfg.listen_port + 1000, _host.handle_incoming)
+            _phone.start()
         if _cfg.relay_server.strip():
             # Announce THIS Windows user's ID on the relay (each user has its own).
             _relay = RelayAgent(
@@ -391,6 +401,8 @@ def _device_payload() -> dict[str, Any]:
         "relayServer": _cfg.relay_server,
         "relayStatus": _relay.status if _relay else ("não configurado" if not _cfg.relay_server else "desligado"),
         "relayOnline": bool(_relay and _relay.online),
+        "phoneUrl": _phone.url if _phone else "",
+        "phoneStatus": _phone.status if _phone else "desligado",
         "defaultControl": _cfg.default_control,
         "profileDone": _cfg.profile_done,
         "profileName": _cfg.operator_name,

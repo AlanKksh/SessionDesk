@@ -59,6 +59,24 @@ export async function connectViewer(
   }
 ): Promise<SecureChannel> {
   await relayView(transport, opts.peerId, opts.token);
+  return handshake(transport, opts);
+}
+
+type HandshakeOpts = {
+  accessPassword: string;
+  clientName: string;
+  clientId: string;
+  visitorToken?: string;
+  appVersion?: string;
+};
+
+/** Straight to a PC's phone bridge (no relay): the stream carries host bytes from the start. */
+export async function connectDirect(transport: StreamTransport, opts: HandshakeOpts): Promise<SecureChannel> {
+  transport.beginFrames();
+  return handshake(transport, opts);
+}
+
+function handshake(transport: StreamTransport, opts: HandshakeOpts): Promise<SecureChannel> {
   return clientHandshake(
     transport,
     opts.accessPassword,

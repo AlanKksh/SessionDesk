@@ -5,7 +5,7 @@
 // orchestrates connect -> recv loop -> canvas, and exposes input senders to the UI.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StreamTransport } from "../net/transport.ts";
-import { relayLogin, connectViewer, RelayError } from "../net/relay.ts";
+import { relayLogin, connectViewer, connectDirect, RelayError } from "../net/relay.ts";
 import { AuthError, SecureChannel } from "../net/securechannel.ts";
 import {
   Msg,
@@ -21,10 +21,12 @@ import {
   parseJson,
 } from "../net/viewer.ts";
 
-const APP_VERSION = "0.4.25"; // shortcut: hardcoded; bump with the release if the host ever gates viewer version
+const APP_VERSION = "0.4.27"; // shortcut: hardcoded; bump with the release if the host ever gates viewer version
 
 export type ConnectParams = {
-  relayUrl: string; // wss://meu-pc.meu-tailnet.ts.net
+  mode: "direct" | "relay";
+  pcUrl: string; // direct: wss://meu-pc.meu-tailnet.ts.net:48800/direct
+  relayUrl: string; // relay: wss://notebook.meu-tailnet.ts.net
   user: string;
   accountPassword: string;
   peerId: string;
@@ -48,7 +50,7 @@ function openWs(url: string): Promise<WebSocket> {
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     ws.onopen = () => resolve(ws);
-    ws.onerror = () => reject(new Error("Não consegui falar com o servidor. Confira o Tailscale e o endereço."));
+    ws.onerror = () => reject(new Error("Não consegui conectar. Confira se o Tailscale está ligado no celular e o endereço."));
   });
 }
 
@@ -127,10 +129,14 @@ export function useSession(canvasRef: React.RefObject<HTMLCanvasElement | null>)
 
   const run = useCallback(
     async (p: ConnectParams) => {
-      setStatus("Entrando na sua conta...");
-      const token = await loginOnce(p.relayUrl, p.user, p.accountPassword);
+      const direct = p.mode === "direct";
+      let token = "";
+      if (!direct) {
+        setStatus("Entrando na sua conta...");
+        token = await loginOnce(p.relayUrl, p.user, p.accountPassword);
+      }
       setStatus("Conectando ao PC...");
-      const ws = await openWs(p.relayUrl);
+      const ws = await openWs(direct ? p.pcUrl : p.relayUrl);
       wsRef.current = ws;
       const t = new StreamTransport((d) => ws.send(d));
       ws.onmessage = (e) => t.feed(new Uint8Array(e.data as ArrayBuffer));
@@ -144,14 +150,8 @@ export function useSession(canvasRef: React.RefObject<HTMLCanvasElement | null>)
         setStatus(`Conexão perdida — reconectando em ${Math.round(delay / 1000)}s...`);
         retryTimer.current = window.setTimeout(() => run(p).catch(onFail), delay);
       };
-      const chan = await connectViewer(t, {
-        peerId: p.peerId,
-        token,
-        accessPassword: p.accessPassword,
-        clientName: "Celular",
-        clientId: clientId(),
-        appVersion: APP_VERSION,
-      });
+      const who = { accessPassword: p.accessPassword, clientName: "Celular", clientId: clientId(), appVersion: APP_VERSION };
+      const chan = direct ? await connectDirect(t, who) : await connectViewer(t, { ...who, peerId: p.peerId, token });
       chanRef.current = chan;
       retry.current = 0;
       setConnected(true);

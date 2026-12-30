@@ -216,6 +216,7 @@ class RelayAgent:
         self._on_incoming = on_incoming
         self._on_auth_lost = on_auth_lost
         self._stop = threading.Event()
+        self._wake = threading.Event()  # "Tentar novamente": cuts the wait between attempts
         self._sock: Optional[socket.socket] = None
         self._thread: Optional[threading.Thread] = None
         self.status = "desligado"
@@ -233,11 +234,21 @@ class RelayAgent:
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
         if self._sock:
             try:
                 self._sock.close()
             except OSError:
                 pass
+
+    def retry_now(self) -> None:
+        """Try the server again right away instead of waiting for the next attempt."""
+        if not self.online:
+            self._wake.set()
+
+    def _pause(self, seconds: float) -> None:
+        self._wake.wait(seconds)
+        self._wake.clear()
 
     def _run(self) -> None:
         delay = 1.0
@@ -265,7 +276,7 @@ class RelayAgent:
                         if err == "must_change"
                         else f"recusado: {err}"
                     )
-                    self._stop.wait(60)
+                    self._pause(60)
                     continue
                 self.online = True
                 self.status = "online"
@@ -279,7 +290,7 @@ class RelayAgent:
                 self.status = str(e)
                 if e.code == "pin":
                     self.online = False
-                    self._stop.wait(300)
+                    self._pause(300)
                     continue
             except (OSError, ValueError, ConnectionError):
                 pass
@@ -288,7 +299,7 @@ class RelayAgent:
                 break
             if not self.status.startswith("ALERTA"):
                 self.status = "sem conexão com o servidor, tentando de novo"
-            self._stop.wait(delay)
+            self._pause(delay)
             delay = min(delay * 2, 30.0)
         self.online = False
         self.status = "desligado"

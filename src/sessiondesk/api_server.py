@@ -1006,6 +1006,12 @@ def create_app() -> FastAPI:
     def update_status() -> dict[str, Any]:
         return _updater.snapshot() if _updater else {}
 
+    @app.post("/api/relay/retry")
+    def relay_retry() -> dict[str, Any]:
+        if _relay:
+            _relay.retry_now()
+        return {"ok": True}
+
     @app.post("/api/update/check")
     def update_check() -> dict[str, Any]:
         if _updater:

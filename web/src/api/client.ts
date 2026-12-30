@@ -179,6 +179,7 @@ export const api = {
   installAdminAccess: () => request<{ status: string }>("/api/admin-access/install", post({})),
   uninstallAdminAccess: () => request<{ status: string }>("/api/admin-access/uninstall", post({})),
   account: () => request<AccountInfo>("/api/account"),
+  retryRelay: () => request<{ ok: boolean }>("/api/relay/retry", post({})),
   toggleFullscreen: () => request<{ ok: boolean }>("/api/window/fullscreen", post({})),
   login: (user: string, password: string, server?: string) =>
     request<AccountInfo>("/api/account/login", post({ user, password, server: server || null })),

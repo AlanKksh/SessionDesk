@@ -5,7 +5,15 @@ import { api, DeviceInfo } from "../api/client";
  * Login with the account the administrator created on our server.
  * Without it the program cannot be reached by ID nor connect to anyone.
  */
-export function LoginScreen({ device, onDone }: { device: DeviceInfo; onDone: () => void }) {
+export function LoginScreen({
+  device,
+  onDone,
+  onSkip,
+}: {
+  device: DeviceInfo;
+  onDone: () => void;
+  onSkip?: () => void;
+}) {
   const acc = device.account;
   const [user, setUser] = useState(acc?.user || "");
   const [password, setPassword] = useState("");
@@ -72,6 +80,11 @@ export function LoginScreen({ device, onDone }: { device: DeviceInfo; onDone: ()
         <button type="submit" className="ad-btn" disabled={busy} style={{ marginTop: 14, width: "100%" }}>
           {busy ? "Entrando..." : "Entrar"}
         </button>
+        {onSkip && (
+          <button type="button" className="ad-btn secondary" onClick={onSkip} style={{ marginTop: 8, width: "100%" }}>
+            Usar sem conta (só conexão direta por IP:porta)
+          </button>
+        )}
         <p className="sd-muted sd-small" style={{ marginTop: 12 }}>
           Esqueceu a senha? Peça ao administrador para redefinir. Ele não consegue ver a sua senha.
         </p>

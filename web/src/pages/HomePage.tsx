@@ -31,6 +31,8 @@ export default function HomePage() {
   const sessionsCtx = useSessions();
   const [tab, setTab] = useState<Tab>("Início");
   const [device, setDevice] = useState<DeviceInfo | null>(null);
+  // Direct IP:porta never needed an account; this lets the app open while the server is offline.
+  const [noAccount, setNoAccount] = useState(false);
   const [connections, setConnections] = useState<SavedConnection[]>([]);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [target, setTarget] = useState("");
@@ -278,11 +280,11 @@ export default function HomePage() {
   ) : null;
 
   // Order: account login (created by the admin) -> own password -> profile -> home.
-  if (device && device.account && !device.account.loggedIn) {
+  if (device && device.account && !device.account.loggedIn && !noAccount) {
     return (
       <>
         {gateBanner}
-        <LoginScreen device={device} onDone={refresh} />
+        <LoginScreen device={device} onDone={refresh} onSkip={() => setNoAccount(true)} />
       </>
     );
   }
@@ -477,6 +479,18 @@ export default function HomePage() {
                       : `Status: ${device.relayStatus}`
                     : "Não configurado: só conexões diretas por IP:porta."}
                 </p>
+                {device.relayServer && !device.relayOnline && (
+                  <button
+                    type="button"
+                    className="sd-link"
+                    onClick={async () => {
+                      await api.retryRelay();
+                      setTimeout(refresh, 1500); // give the attempt time to finish before re-reading the status
+                    }}
+                  >
+                    Tentar novamente
+                  </button>
+                )}
                 <button type="button" className="sd-link" onClick={() => setSettingsOpen(true)}>
                   Configurar
                 </button>
